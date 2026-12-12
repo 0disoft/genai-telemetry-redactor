@@ -196,6 +196,16 @@ export async function redactAnthropicMessagesResponse<T>(
     }
     cloned.content = content.value;
 
+    if (typeof cloned.stop_sequence === "string") {
+      const stop = await redactString(
+        cloned.stop_sequence,
+        state,
+        "$.stop_sequence",
+      );
+      if (!stop.ok) return stop;
+      cloned.stop_sequence = stop.value;
+    }
+
     if ("usage" in cloned) {
       const usage = await redactStructured(cloned.usage, state, "$.usage");
       if (!usage.ok) {
