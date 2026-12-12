@@ -68,3 +68,8 @@ allows a telemetry-only projection of the specified media and assistant
 thinking variants. Reasoning, signatures and opaque data are never replayed
 from projections, decrypted or interpreted. Keep full protocol data separate.
 Default rejection and the stream contract are unchanged.
+
+Search and server tools follow the [same bounded omission decision](../adapters/anthropic-messages-shape.md#search-and-server-blocks).
+Queries, snippets, opaque results, execution outputs and identifiers all
+disappear together. This is deliberately narrower than the provider API.
+Ordinary client-side tool use and results keep their separate policies.

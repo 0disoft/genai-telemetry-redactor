@@ -111,3 +111,31 @@ text is allowed. Both blocks disappear entirely. Signatures and opaque
 fields never reach detectors. User-role variants and malformed blocks fail
 the operation. Preserve the untouched provider blocks in their original
 order outside telemetry for any subsequent provider turn.
+
+### Search and server blocks
+
+The following subset of the [Messages contract](https://platform.claude.com/docs/en/api/messages/create)
+uses the same explicit omission option. Every listed field, including the
+type, caller, IDs and nested fields, is validated and suppressed. No
+correlation data is preserved. Adjacent ordinary blocks still use the
+configured policy. These checks validate shapes, not tool execution order.
+
+| Block | Required structure and accepted optional fields |
+| --- | --- |
+| User `search_result` | source, title, content array of text blocks with text |
+| Assistant `server_tool_use` | id, name, input containing only query for web_search, url for web_fetch or code for code_execution |
+| Assistant `web_search_tool_result` | tool_use_id and content array of web_search_result with title, url, encrypted_content and optional nullable page_age |
+| Assistant `web_fetch_tool_result` | tool_use_id and web_fetch_result content with url, optional nullable retrieved_at, document content with plain text or PDF source and optional nullable title and citations.enabled |
+| Assistant `code_execution_tool_result` | tool_use_id and code_execution_result content with integer return_code, stderr, stdout and content array of code_execution_output file IDs. encrypted_code_execution_result uses encrypted_stdout instead |
+
+The server invocation and web result wrappers optionally accept a direct
+caller with only its type. All three result wrappers also accept an error
+object with the corresponding result type suffixed by `_error` and a
+family-specific `error_code`. Common codes are invalid_tool_input,
+unavailable and too_many_requests. Web tools allow max_uses_exceeded.
+Search adds query_too_long and request_too_large. Fetch adds url_too_long,
+url_not_allowed, url_not_in_prior_context, url_not_accessible,
+unsupported_content_type and content_too_large. Execution adds
+execution_time_exceeded. Reject extra error messages, indirect callers,
+bash and text-editor execution, tool discovery, cache controls and
+unlisted extensions. No remote request or tool execution occurs.

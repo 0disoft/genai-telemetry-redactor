@@ -393,3 +393,5 @@ in the SDK or `extendedBlocks: "omit"` directly on the Messages adapter.
 User images (JPEG, PNG, GIF or WebP base64, URL, file ID) and documents
 (PDF base64, plain text, URL, file ID) are validated and removed. Keep the
 original exchange for replay. See [block policies](docs/adapters/anthropic-messages-shape.md#optional-block-omission-in-110).
+The same option omits signed and redacted thinking, user search results
+and the documented server search, fetch and code execution subset.
