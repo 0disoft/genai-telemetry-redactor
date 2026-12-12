@@ -241,3 +241,24 @@ describe("findBuiltInSafeFlushIndex", () => {
     },
   );
 });
+
+it.each([
+  ["https://example.invalid/Bearer ", "[REDACTED:url] "],
+  ["https://example.invalid/path/Token next", "[REDACTED:url] next"],
+  ["Bearer Bearer next", "Bearer [REDACTED:bearer_token] next"],
+])(
+  "keeps embedded and chained schemes intact in %s",
+  async (input, expected) => {
+    for (let split = 0; split <= input.length; split++) {
+      const stream = createBuiltInRollingTextStreamRedactor();
+      const first = await stream.push(input.slice(0, split));
+      const second = await stream.push(input.slice(split));
+      const last = await stream.close();
+      if (!first.ok || !second.ok || !last.ok)
+        throw Error("Unexpected failure");
+      expect(
+        first.value.content + second.value.content + last.value.content,
+      ).toBe(expected);
+    }
+  },
+);

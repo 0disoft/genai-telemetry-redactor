@@ -260,12 +260,21 @@ export function findBuiltInSafeFlushIndex(buffer: string): number {
     return 0;
   }
 
-  const beforeWhitespace = buffer.slice(0, lastWhitespace.index);
-  const bearerContext = TRAILING_BEARER_CONTEXT.exec(beforeWhitespace);
-  if (bearerContext) {
-    return bearerContext.index + (bearerContext[1]?.length ?? 0);
+  let end = lastWhitespace.index;
+  let boundary = end + lastWhitespace[0].length;
+  // A scheme can be part of a URL or itself the previous scheme's token.
+  // Keep the complete segment and any preceding scheme chain together.
+  while (end > 0) {
+    let start = end;
+    while (start > 0 && !WHITESPACE.test(buffer.charAt(start - 1))) start--;
+    const segment = buffer.slice(start, end);
+    if (!TRAILING_BEARER_CONTEXT.test(segment)) break;
+    if (/^\((?:Bearer|Token|Basic)$/i.test(segment)) return start + 1;
+    boundary = start;
+    end = start;
+    while (end > 0 && WHITESPACE.test(buffer.charAt(end - 1))) end--;
   }
-  return lastWhitespace.index + lastWhitespace[0].length;
+  return boundary;
 }
 
 function checkBudgetBeforeDetectorRun(
