@@ -116,16 +116,13 @@ export function isSafeReason(value: unknown): value is RedactionReason {
   return (
     typeof value === "string" &&
     (BUILT_IN_REASONS.has(value as RedactionReason) ||
-      SAFE_CUSTOM_REASON_PATTERN.test(value))
+      (SAFE_CUSTOM_REASON_PATTERN.test(value) &&
+        isSafeTelemetryLabel(value.slice("custom:".length))))
   );
 }
 
 export function safeReplacementReason(reason: RedactionReason): string {
-  if (BUILT_IN_REASONS.has(reason)) {
-    return reason;
-  }
-
-  return SAFE_CUSTOM_REASON_PATTERN.test(reason) ? reason : "custom";
+  return isSafeReason(reason) ? reason : "custom";
 }
 
 export function safeWarningReasonFields(
