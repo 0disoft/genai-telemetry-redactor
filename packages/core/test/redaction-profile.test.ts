@@ -6,6 +6,7 @@ import {
   redactJsonLike,
   redactText,
   redactToolArguments,
+  type Detection,
   type Detector,
   type RedactionLimits,
   type RedactionProfileExecutionOptions,
@@ -255,3 +256,69 @@ function customerIdDetector(id: string) {
     pattern: /\bcust_[0-9]{4}\b/,
   });
 }
+
+it("cancels only the pending operation that owns the signal", async () => {
+  const first = Promise.withResolvers<Detection[]>();
+  const second = Promise.withResolvers<Detection[]>();
+  const firstStarted = Promise.withResolvers<AbortSignal>();
+  const secondStarted = Promise.withResolvers<AbortSignal>();
+  const replacements: string[] = [];
+  const creation = createRedactionProfile({
+    builtInDetectors: false,
+    detectors: [
+      {
+        id: "pending",
+        reasons: ["custom:first", "custom:second"],
+        detect(input, { signal }) {
+          if (input === "one") {
+            firstStarted.resolve(signal);
+            return first.promise;
+          }
+          secondStarted.resolve(signal);
+          return second.promise;
+        },
+      },
+    ],
+    replacement(reason) {
+      replacements.push(reason);
+      return "[masked]";
+    },
+  });
+  if (!creation.ok) throw Error(creation.error.code);
+  const controller = new AbortController();
+  const cancelled = redactText("one", {
+    profile: creation.value,
+    signal: controller.signal,
+  });
+  const active = redactText("two!", {
+    profile: creation.value,
+    signal: new AbortController().signal,
+  });
+  const [firstSignal, secondSignal] = await Promise.all([
+    firstStarted.promise,
+    secondStarted.promise,
+  ]);
+  expect(firstSignal.aborted).toBe(false);
+  expect(secondSignal.aborted).toBe(false);
+  controller.abort();
+  const failure = await cancelled;
+  expect(firstSignal.aborted).toBe(true);
+  expect(secondSignal.aborted).toBe(false);
+  expect(failure).toMatchObject({
+    ok: false,
+    error: { code: "redaction_aborted", detectorId: "pending" },
+  });
+  expect(failure).not.toHaveProperty("value");
+
+  first.resolve([{ reason: "custom:first", start: 0, end: 3 }]);
+  second.resolve([{ reason: "custom:second", start: 0, end: 3 }]);
+  const success = await active;
+  expect(success).toMatchObject({
+    ok: true,
+    value: "[masked]!",
+    warnings: [],
+    report: { totalRedactions: 1, countsByReason: { "custom:second": 1 } },
+  });
+  expect(replacements).toEqual(["custom:second"]);
+  expect(failure.report.totalRedactions).toBe(0);
+});
