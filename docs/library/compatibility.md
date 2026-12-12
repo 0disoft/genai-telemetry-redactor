@@ -39,11 +39,11 @@ This repository type owns public API surface, package compatibility, semantic ve
   movement is an explicit reviewed change, not a registry `latest` lookup.
 - `pnpm run compatibility` packs the current source package and runs the same
   strict TypeScript and ESM runtime fixture against the pinned baseline and the
-  current tarball on Node.js 22.14.0.
+  current tarball on Node.js 22.14.0 and the latest 22.x patch.
 - `.github/workflows/compatibility.yml` runs the matrix for pull requests and
   pushes to `main`.
-- The release workflow runs the N-1/current-tarball matrix before staging. After
+- The release workflow uses Node.js 24.x and npm 12.2.3. It runs the N-1/current-tarball matrix before staging. After
   maintainer 2FA approval, rerunning the workflow applies the same fixture to the
   exact public registry version, with bounded retries for registry propagation.
-- Bun `1.4.3` runs the cross-platform TypeScript automation; Node.js remains the
+- Bun `1.4.5` runs the cross-platform TypeScript automation; Node.js remains the
   consumer runtime under test.

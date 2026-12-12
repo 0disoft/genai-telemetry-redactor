@@ -36,3 +36,19 @@ it("distinguishes malformed metadata from a missing executable", async () => {
   lookup.mockRejectedValueOnce(Object.assign(new Error(), { code: "ENOENT" }));
   await expect(waitForPublishedPackage("1.9.0", 1)).rejects.toThrow(/ENOENT$/);
 });
+
+it("accepts the exact version from npm 11 and npm 12", async () => {
+  for (const result of ["1.10.0", ["1.10.0"]]) {
+    lookup.mockResolvedValueOnce({ stdout: JSON.stringify(result) });
+    await expect(waitForPublishedPackage("1.10.0", 1)).resolves.toBeUndefined();
+  }
+});
+
+it("rejects ambiguous or mismatched version responses", async () => {
+  for (const result of [[], ["1.9.0"], ["1.10.0", "1.9.0"], [["1.10.0"]]]) {
+    lookup.mockResolvedValueOnce({ stdout: JSON.stringify(result) });
+    await expect(waitForPublishedPackage("1.10.0", 1)).rejects.toThrow(
+      /unexpected version response$/,
+    );
+  }
+});

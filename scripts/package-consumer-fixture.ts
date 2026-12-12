@@ -8,7 +8,11 @@ import { parsePackResult, PACKAGE_NAME } from "./parse-pack-result.js";
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
-const tscPath = require.resolve("typescript/bin/tsc");
+const tscPath = path.join(
+  path.dirname(require.resolve("typescript/package.json")),
+  "bin",
+  "tsc",
+);
 
 export { PACKAGE_NAME };
 
@@ -82,7 +86,11 @@ export async function waitForPublishedPackage(version: string, attempts = 12) {
         ["view", `${PACKAGE_NAME}@${version}`, "version", "--json"],
         process.cwd(),
       );
-      if (JSON.parse(stdout) === version) {
+      const result: unknown = JSON.parse(stdout);
+      if (
+        result === version ||
+        (Array.isArray(result) && result.length === 1 && result[0] === version)
+      ) {
         console.log(`Published package is visible: ${PACKAGE_NAME}@${version}`);
         return;
       }

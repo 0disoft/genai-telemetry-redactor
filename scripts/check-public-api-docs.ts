@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import ts from "typescript";
+import * as ts from "typescript/unstable/ast";
+import { API } from "typescript/unstable/sync";
 
 const ROOT = process.cwd();
 const PACKAGE_DIR = path.join(ROOT, "packages");
@@ -22,7 +23,7 @@ const SDK_API_MARKERS = {
 
 const violations: string[] = [];
 const packageNames = await listInternalPackageNames();
-const packageExports = await collectPackageExports(packageNames);
+const packageExports = collectPackageExports(packageNames);
 const expectedLibraryInventory = buildLibraryInventory(packageExports);
 const expectedSdkInventory = new Map([
   ["./sdk", packageExports.get("sdk") ?? []],
@@ -65,29 +66,28 @@ async function listInternalPackageNames() {
     .sort((left, right) => left.localeCompare(right));
 }
 
-async function collectPackageExports(packageNames: readonly string[]) {
+function collectPackageExports(packageNames: readonly string[]) {
   const exportsByPackage = new Map<string, string[]>();
+  const config = path.join(ROOT, "tsconfig.json");
+  const api = new API();
+  try {
+    const snapshot = api.updateSnapshot({ openProjects: [config] });
+    const project = snapshot.getProject(config);
+    if (!project) throw new Error(`Could not load ${config}`);
 
-  for (const packageName of packageNames) {
-    const indexPath = path.join(PACKAGE_DIR, packageName, "src", "index.ts");
-    const sourceText = await readFile(indexPath, "utf8");
-    exportsByPackage.set(
-      packageName,
-      collectNamedExports(indexPath, sourceText),
-    );
+    for (const packageName of packageNames) {
+      const indexPath = path.join(PACKAGE_DIR, packageName, "src", "index.ts");
+      const sourceFile = project.program.getSourceFile(indexPath);
+      if (!sourceFile) throw new Error(`Missing package entry: ${indexPath}`);
+      exportsByPackage.set(packageName, collectNamedExports(sourceFile));
+    }
+    return exportsByPackage;
+  } finally {
+    api.close();
   }
-
-  return exportsByPackage;
 }
 
-function collectNamedExports(fileName: string, sourceText: string) {
-  const sourceFile = ts.createSourceFile(
-    fileName,
-    sourceText,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
+function collectNamedExports(sourceFile: ts.SourceFile) {
   const names = new Set<string>();
 
   for (const statement of sourceFile.statements) {

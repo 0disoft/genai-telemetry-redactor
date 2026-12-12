@@ -20,7 +20,7 @@
     "opentelemetry",
     "privacy"
   ],
-  "packageManager": "pnpm@11.28.6",
+  "packageManager": "pnpm@12.29.0",
   "publishConfig": {
     "access": "public",
     "provenance": true
@@ -88,10 +88,10 @@
     "check": "pnpm run format && pnpm run typecheck && pnpm run test && pnpm run contract && pnpm run migration-check && pnpm run detector-quality && pnpm run policy-quality examples/policy-quality.json && pnpm run performance && pnpm run docs"
   },
   "devDependencies": {
-    "@types/node": "^24.19.5",
+    "@types/node": "^26.6.12",
     "prettier": "^3.10.2",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.12"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

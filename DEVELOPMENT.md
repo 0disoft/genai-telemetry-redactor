@@ -5,9 +5,19 @@ Status: Active
 ## Development Contract
 
 Development follows the documented TypeScript library and SDK contracts. Node.js
-`>=22.14.0` is the consumer runtime, pnpm `11.28.6` owns the workspace, and Bun is
+`>=22.14.0` is the consumer runtime, pnpm `12.29.0` owns the workspace, and Bun is
 used only by bounded cross-platform validation scripts where documented. The OTel
 mapper remains SDK-free and pins its upstream semantic-convention provenance.
+
+## Development toolchain migration
+
+Install pnpm 12.29.0 and Bun 1.4.5, then run `pnpm install --frozen-lockfile`.
+Use the platform packages for TypeScript 7 and pnpm 12. Keep optional dependencies
+enabled. The API inventory uses the TypeScript 7 snapshot and AST interfaces.
+Run `pnpm run check` after compiler updates to verify the inventory and Vitest 5
+suite. Node 26 typings are development-only. CI still exercises Node 22.14.0.
+To roll back, revert the toolchain commit as a unit, restore pnpm 11.28.6 and
+Bun 1.4.3, then reinstall from the restored lockfile.
 
 ## Before Changing Code
 

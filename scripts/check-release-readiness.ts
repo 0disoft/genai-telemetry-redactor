@@ -45,13 +45,13 @@ const REQUIRED_FILES = [
 ];
 const REQUIRED_PACKAGE_NAME = "genai-telemetry-redactor";
 const REQUIRED_LICENSE = "Apache-2.0";
-const REQUIRED_PACKAGE_MANAGER = "pnpm@11.28.6";
+const REQUIRED_PACKAGE_MANAGER = "pnpm@12.29.0";
 const REQUIRED_NODE_RANGE = ">=22.14.0";
-const REQUIRED_NPM_CLI = "npm@11.18.0";
-const REQUIRED_BUN_VERSION = "1.4.3";
+const REQUIRED_NPM_CLI = "npm@12.2.3";
+const REQUIRED_BUN_VERSION = "1.4.5";
 const REQUIRED_SETUP_BUN_SHA = "0c5077e51419868618aeaa5fe8019c62421857d6";
 const REQUIRED_GITHUB_SCRIPT_SHA = "ff4b64fc288a21d5291396a384c1273f032e6333";
-const REQUIRED_UPLOAD_ARTIFACT_SHA = "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a";
+const REQUIRED_UPLOAD_ARTIFACT_SHA = "cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 
 const blockers: string[] = [];
 const warnings: string[] = [];

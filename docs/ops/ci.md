@@ -6,7 +6,7 @@ Status: Active
 
 CI proves package safety before release with GitHub Actions. The workflow is
 `.github/workflows/ci.yml` and it runs on pull requests and pushes to `main`.
-The workflow uses Node.js `22.14.0` and `24.x`, pnpm `11.28.6`, and read-only
+The workflow uses Node.js `22.14.0` and `24.x`, pnpm `12.29.0`, and read-only
 repository permissions.
 
 ## Required Gates
