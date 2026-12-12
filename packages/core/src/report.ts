@@ -115,7 +115,7 @@ export function createRedactionReportAccumulator(): RedactionReportAccumulator {
       }
 
       totalRedactions += report.totalRedactions;
-      warnings.push(...report.warnings);
+      for (const warning of report.warnings) warnings.push(warning);
       if (report.timings) {
         hasTimings = true;
         durationMs += report.timings.durationMs ?? 0;
