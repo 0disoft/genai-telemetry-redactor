@@ -83,18 +83,22 @@ jobs:
         id: published
         run: |
           version="$(node --print "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).version")"
-          if npm view "genai-telemetry-redactor@${version}" version >/dev/null 2>&1; then
+          if result="$(npm view "genai-telemetry-redactor@${version}" version --json)"; then
+            jq -se --arg version "$version" '. == [$version] or . == [[$version]]' <<< "$result" >/dev/null || exit 1
             echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
+          elif jq -se 'length == 1 and .[0].error.code == "E404"' <<< "$result" >/dev/null; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Registry lookup failed. Skipping package staging." >&2
+            exit 1
           fi
 
       - name: Stage package
-        if: steps.published.outputs.exists != 'true'
+        if: steps.published.outputs.exists == 'false'
         run: npm stage publish
 
       - name: Record manual approval requirement
-        if: steps.published.outputs.exists != 'true'
+        if: steps.published.outputs.exists == 'false'
         run: |
           {
             echo "## npm approval required"
