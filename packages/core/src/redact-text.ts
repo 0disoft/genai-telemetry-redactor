@@ -471,7 +471,17 @@ async function runDetector(
         }),
       );
     });
-    const output = await Promise.race([abortPromise, detectPromise]);
+    let output: Detection[];
+    try {
+      output = await Promise.race([abortPromise, detectPromise]);
+    } catch (error) {
+      if (control.signal.aborted) throw error;
+      control.checkDeadline();
+      if (control.signal.aborted) {
+        throw new DetectorRunError(control.failureCode());
+      }
+      throw error;
+    }
     control.checkDeadline();
     if (control.signal.aborted) {
       throw new DetectorRunError(control.failureCode());
