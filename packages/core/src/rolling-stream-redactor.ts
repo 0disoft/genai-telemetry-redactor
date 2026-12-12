@@ -210,7 +210,8 @@ export function createBuiltInRollingTextStreamRedactor(
         // Leading whitespace extends the previous separator. If every new
         // complete word is another scheme, the whole chain stays pending.
         const scan = schemeChain ? candidate.trimStart() : candidate;
-        const boundary = findBuiltInSafeFlushIndex(scan);
+        const tailStart = lastWordStart(scan);
+        const boundary = safeFlushBoundary(scan, tailStart);
         const split =
           boundary === 0 ? 0 : candidate.length - scan.length + boundary;
         const flushed = split === 0 ? 0 : schemeChain.length + split;
@@ -222,12 +223,7 @@ export function createBuiltInRollingTextStreamRedactor(
         }
         const prefix =
           split === 0 ? "" : schemeChain + candidate.slice(0, split);
-        let wordStart = candidate.length;
-        while (
-          wordStart > split &&
-          !WHITESPACE.test(candidate.charAt(wordStart - 1))
-        )
-          wordStart--;
+        const wordStart = candidate.length - scan.length + tailStart;
         schemeChain =
           (split === 0 ? schemeChain : "") + candidate.slice(split, wordStart);
         buffer = candidate.slice(wordStart);
@@ -271,21 +267,18 @@ export function createBuiltInRollingTextStreamRedactor(
 }
 
 export function findBuiltInSafeFlushIndex(buffer: string): number {
-  let lastWhitespace: RegExpExecArray | undefined;
-  const whitespace = /\s+/g;
-  for (
-    let match = whitespace.exec(buffer);
-    match;
-    match = whitespace.exec(buffer)
-  ) {
-    lastWhitespace = match;
-  }
-  if (!lastWhitespace) {
-    return 0;
-  }
+  return safeFlushBoundary(buffer, lastWordStart(buffer));
+}
 
-  let end = lastWhitespace.index;
-  let boundary = end + lastWhitespace[0].length;
+function lastWordStart(buffer: string): number {
+  let start = buffer.length;
+  while (start > 0 && !WHITESPACE.test(buffer.charAt(start - 1))) start--;
+  return start;
+}
+
+function safeFlushBoundary(buffer: string, boundary: number): number {
+  if (boundary === 0) return 0;
+  let end = buffer.slice(0, boundary).trimEnd().length;
   // A scheme can be part of a URL or itself the previous scheme's token.
   // Keep the complete segment and any preceding scheme chain together.
   while (end > 0) {
