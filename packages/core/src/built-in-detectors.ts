@@ -6,8 +6,10 @@ import type {
   RegexDetectorOptions,
 } from "./types.js";
 
-const EMAIL_PATTERN =
-  /\b[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b/g;
+// Every start within a local-part run would reach the same @ and domain.
+// Consume the run even when that domain fails, but report only complete matches.
+const EMAIL_CANDIDATE =
+  /\b[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b)?/g;
 const URL_PATTERN = /\bhttps?:\/\/[^\s"'<>]+/g;
 const API_KEY_PATTERN =
   /\b(?:(?:sk|pk|api|key|token)_(?:test_)?[A-Za-z0-9][A-Za-z0-9_-]{5,}|sk-(?:proj-)?[A-Za-z0-9][A-Za-z0-9_-]{11,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|AIza[0-9A-Za-z_-]{35}|xox[aboprst]-[A-Za-z0-9-]{10,})\b/g;
@@ -21,17 +23,34 @@ const DEFAULT_BUILT_INS: readonly BuiltInDetectorName[] = [
   "url",
 ];
 
+function makeEmailDetector() {
+  return {
+    id: "builtin:email",
+    reasons: ["email"] as const,
+    detect(input: string) {
+      const matches: Detection[] = [];
+      if (!input.includes("@")) return matches;
+      for (const match of input.matchAll(EMAIL_CANDIDATE)) {
+        if (match[1]) {
+          matches.push({
+            reason: "email",
+            start: match.index,
+            end: match.index + match[0].length,
+          });
+        }
+      }
+      return matches;
+    },
+  };
+}
+
 export function createBuiltInDetectors(
   names: readonly BuiltInDetectorName[] = DEFAULT_BUILT_INS,
 ): Detector[] {
   return names.map((name) => {
     switch (name) {
       case "email":
-        return createRegexDetector({
-          id: "builtin:email",
-          reason: "email",
-          pattern: EMAIL_PATTERN,
-        });
+        return makeEmailDetector();
       case "bearer_token":
         return createRegexDetector({
           id: "builtin:bearer_token",

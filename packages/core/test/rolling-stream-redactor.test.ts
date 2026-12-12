@@ -243,11 +243,12 @@ describe("findBuiltInSafeFlushIndex", () => {
 });
 
 it.each([
+  ["a.b.c@local user+tag@example.invalid ", "a.b.c@local [REDACTED:email] "],
   ["https://example.invalid/Bearer ", "[REDACTED:url] "],
   ["https://example.invalid/path/Token next", "[REDACTED:url] next"],
   ["Bearer Bearer next", "Bearer [REDACTED:bearer_token] next"],
 ])(
-  "keeps embedded and chained schemes intact in %s",
+  "preserves exact redaction across every split of %s",
   async (input, expected) => {
     for (let split = 0; split <= input.length; split++) {
       const stream = createBuiltInRollingTextStreamRedactor();
