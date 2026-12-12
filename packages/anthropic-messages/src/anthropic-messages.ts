@@ -1,4 +1,7 @@
-import { dataEntries } from "../../core/src/data-array.js";
+import {
+  ARRAY_LIMIT_EXCEEDED,
+  dataEntries,
+} from "../../core/src/data-array.js";
 import {
   redactJsonLike,
   redactText,
@@ -134,7 +137,16 @@ export async function redactAnthropicMessagesRequest<T>(
     }
 
     return success(cloned as T, state);
-  } catch {
+  } catch (error) {
+    if (error === ARRAY_LIMIT_EXCEEDED) {
+      const code = "max_array_length_exceeded";
+      state.warnings.push({ code });
+      return createFailure(
+        state,
+        code,
+        "Provider array exceeded the configured length limit.",
+      );
+    }
     return unsupportedShape(state);
   }
 }
@@ -184,7 +196,16 @@ export async function redactAnthropicMessagesResponse<T>(
     }
 
     return success(cloned as T, state);
-  } catch {
+  } catch (error) {
+    if (error === ARRAY_LIMIT_EXCEEDED) {
+      const code = "max_array_length_exceeded";
+      state.warnings.push({ code });
+      return createFailure(
+        state,
+        code,
+        "Provider array exceeded the configured length limit.",
+      );
+    }
     return unsupportedShape(state);
   }
 }
@@ -208,7 +229,10 @@ async function redactMessages(
   }
 
   const messages: unknown[] = [];
-  for (const [index, candidate] of dataEntries(value)) {
+  for (const [index, candidate] of dataEntries(
+    value,
+    state.redaction.limits?.maxArrayLength,
+  )) {
     const path = `$.messages[${index}]`;
     if (!isRecord(candidate)) {
       return unsupportedShape(state, path);
@@ -257,7 +281,10 @@ async function redactContentBlocks(
   }
 
   const blocks: unknown[] = [];
-  for (const [index, candidate] of dataEntries(value)) {
+  for (const [index, candidate] of dataEntries(
+    value,
+    state.redaction.limits?.maxArrayLength,
+  )) {
     const blockPath = `${path}[${index}]`;
     if (!isRecord(candidate)) {
       return unsupportedShape(state, blockPath);
@@ -316,7 +343,10 @@ async function redactTextBlocks(
   }
 
   const blocks: unknown[] = [];
-  for (const [index, candidate] of dataEntries(value)) {
+  for (const [index, candidate] of dataEntries(
+    value,
+    state.redaction.limits?.maxArrayLength,
+  )) {
     if (
       !isRecord(candidate) ||
       Object.getOwnPropertyDescriptor(candidate, "type")?.value !== "text"
