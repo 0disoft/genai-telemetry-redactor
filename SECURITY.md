@@ -2,9 +2,11 @@
 
 ## Scope
 
-This repository is pre-implementation documentation for a GenAI telemetry
-redaction library and SDK. It is not a hosted service, DLP platform, prompt
-store, model gateway, or compliance product.
+This policy covers the published `genai-telemetry-redactor` package,
+its SDK, supported provider projections and OpenTelemetry metadata.
+The consuming application controls provider access, telemetry export
+and retention. Report the package version, runtime, adapter and affected
+operation using only synthetic data.
 
 ## Reporting
 

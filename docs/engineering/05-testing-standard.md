@@ -20,10 +20,11 @@ export while preserving safe GenAI metadata and useful redaction summaries.
 - Detector corpus for email, bearer token, API-key-like string, URL, and custom
   detector hooks.
 - Replacement token policy and redaction reason counts.
-- `capture_content: false` default behavior.
+- Metadata-only spans and provider stream defaults.
 - Fail-closed behavior when redaction or mapping fails.
 - Tool argument redaction for nested objects.
-- OpenAI-compatible request and response shape handling.
+- Chat, projected Responses and Messages shapes, including rejection and
+  explicit non-streaming omission of supported extended blocks.
 - OpenTelemetry GenAI metadata mapping.
 - Streaming content policy, especially chunk-boundary false negatives.
 - Synthetic fixture safety and no-live-secret repository scanning.
@@ -32,6 +33,6 @@ export while preserving safe GenAI metadata and useful redaction summaries.
 
 - Tests or examples use live-looking secrets, private URLs, or customer content.
 - Detector default changes lack fixture evidence and migration notes.
-- Content export behavior changes without explicit `capture_content` coverage.
+- Content export behavior changes without explicit metadata-only and opt-in stream coverage.
 - A skipped test, docs, or check validation lacks a reason and remaining risk.
 - Streaming content export lacks chunk-boundary fixtures and fail-closed evidence.

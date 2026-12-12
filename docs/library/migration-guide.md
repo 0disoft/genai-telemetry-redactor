@@ -1,35 +1,14 @@
-# Migration Guide
+# Migration guide
 
-Status: Product-shaping
-Repository Type: library
+Read the sections between your installed version and the target, starting
+with the oldest relevant change. For upgrades from 0.x, review the
+[1.0.0 projection and streaming changes](#100) before applying later notes.
+The [compatibility matrix](compatibility.md) explains which packages are
+installed by each check. Historical sections describe the named version.
 
-## Repository Type Contract
-
-This repository type owns public API surface, package compatibility, semantic versioning, migration guidance, distribution artifacts, and consumer-facing deprecation policy.
-
-## Source of Truth
-
-- Product decision: migrations must explain redaction behavior changes before API
-  changes.
-- Technical owner: repository owner
-- Related ADR: docs/adr/0001-initial-architecture-boundaries.md
-
-## Required Decisions
-
-- Public API ownership: exported redaction and mapping contracts.
-- Semantic versioning policy: public output and default detector changes require
-  migration notes.
-- Runtime and platform compatibility: document runtime floor changes when introduced.
-- Package artifact and export surface: document import path and export changes.
-- Deprecation and migration policy: include before/after examples with fake sample
-  secrets only.
-
-## Review Blockers
-
-- Public exports change without semver and migration notes.
-- Compatibility claims lack runtime or consumer evidence.
-- Package artifacts drift from documented public API.
-- Migration examples contain realistic live-looking credentials or private identifiers.
+To compare behavior, use synthetic samples and inspect category counts,
+omissions and output shapes. Keep the prior policy and dependency lockfile
+available for rollback. Never export original payloads to compare versions.
 
 ## 1.10.0
 

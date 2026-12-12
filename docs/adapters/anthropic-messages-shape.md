@@ -38,10 +38,10 @@ non-plain objects, malformed metadata, and role/block mismatches fail closed
 with `unsupported_provider_shape`. The failed result never returns a provider
 payload.
 
-The initial adapter intentionally rejects image, document, search-result,
-thinking, redacted-thinking, server-tool, and provider-beta blocks. Those shapes
-can carry content or opaque provider state and need dedicated fixtures before
-they are allowlisted.
+Image, document, search-result, thinking and server-tool blocks fail by
+default. [Explicit block omission](#optional-block-omission-in-110) accepts
+only the listed non-streaming shapes. It never broadens the stream parser
+or passes through unreviewed beta blocks.
 
 All redaction limits are cumulative across one adapter request or response.
 When used through `withRedactedTelemetry`, the SDK applies one cumulative budget

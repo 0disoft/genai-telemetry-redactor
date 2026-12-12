@@ -1,5 +1,0 @@
-// No persistent database schema is active for the current library/SDK scope.
-//
-// If this repository later adds a hosted adapter, add an ADR first and keep raw
-// prompts, completions, tool arguments, tokens, private URLs, and customer identifiers
-// out of persistent tables by design.

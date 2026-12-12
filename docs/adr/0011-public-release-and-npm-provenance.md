@@ -4,14 +4,13 @@ Status: Accepted
 
 ## Context
 
-The project currently has documentation but no implementation. A public security
+At the time of this decision, only documentation existed. A public security
 or privacy library should avoid looking like an empty promise.
 
 ## Decision
 
-Keep the GitHub repository public, but keep documentation clear that the project
-is still pre-implementation scaffolding until package code, tests, and release
-artifacts exist.
+Keep the repository public and ground release claims in package code, tests
+and [published artifacts](../ops/release.md#release-evidence).
 
 Use `genai-telemetry-redactor` as the first npm package name, published as one
 consumer-facing package. Internal workspace packages may exist, but they should

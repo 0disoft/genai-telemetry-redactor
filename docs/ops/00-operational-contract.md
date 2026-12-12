@@ -1,25 +1,19 @@
-# Operational Contract
+# Package operations
 
-Status: Active
+| Responsibility | Owner and evidence |
+| --- | --- |
+| Review and validation | Maintainers run [CI](ci.md) and review [performance evidence](../engineering/03-performance-budget.md). |
+| Distribution | Maintainers [stage, approve and verify](release.md) a versioned npm package. |
+| Regressions | Maintainers document affected versions and provide [incident and recovery guidance](incident-response.md). |
+| Runtime | Applications own authentication, tenant authorization, transport, cancellation, sampling, export and storage. |
 
-## Boundary
+Pass explicit options to the redactor. No provider credentials or exporter
+configuration are required. Keep synthetic fixtures and migration records
+in version control. See [fixture safety](../security/fixture-safety-policy.md)
+and [security reporting](../../SECURITY.md).
 
-This repository ships a package, not an operated service. It does not own SLOs,
-RTO, RPO, dashboards, collectors, or telemetry retention for consuming
-applications.
-
-## Operational Priorities
-
-- Keep content capture off by default.
-- Fail closed for content export when redaction fails.
-- Preserve safe redaction summaries for debugging.
-- Avoid dependencies that create network, storage, or logging side effects.
-- Make detector false-negative and provider-shape drift risks visible.
-
-## Validation
-
-- Required validation names: test, docs, check.
-- Release blocker status: unsafe content export, live-looking examples, or
-  untested detector defaults block release.
-- Remaining operational risk: consumers still own provider credentials,
-  telemetry exporters, retention, and incident response.
+Use [aggregate metadata](../backend/06-logging-and-observability.md) to
+monitor redaction failures, reason counts and latency. Detector misses and
+provider shape changes still require review. Consumers own service targets,
+retention, backups, recovery and removal of previously exported telemetry.
+A package rollback cannot undo an export.

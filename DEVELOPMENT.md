@@ -39,6 +39,6 @@ separate validations.
 
 - Raw content is logged before redaction.
 - Redaction failure exports content-bearing fields.
-- `capture_content` defaults to true.
+- The mapper or span writer accepts raw or redacted content.
 - Provider shape support is added without tests.
 - Placeholder API or DB files become de facto product contracts.

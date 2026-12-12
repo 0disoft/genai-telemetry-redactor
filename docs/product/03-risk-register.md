@@ -1,26 +1,8 @@
-# Risk Register
+# Risk register
 
-Status: Product-shaping
-Owner: repository owner
-
-## Purpose
-
-This document tracks product risks that can turn a redaction helper into a false
-safety claim or a telemetry leak.
-
-## Source of Truth
-
-- Product decision: the library reduces telemetry leakage risk but does not guarantee
-  complete DLP.
-- Technical owner: repository owner
-- Related ADR: docs/adr/0001-initial-architecture-boundaries.md
-
-## Required Decisions
-
-- Boundary: detect, redact, summarize, and map telemetry metadata.
-- Data ownership: caller owns raw content; library owns sanitized result contracts.
-- Failure and recovery behavior: fail closed and report warnings.
-- Validation needed before merge: VALIDATION.md
+Review these risks against the [product contract](02-spec.md) and
+[threat model](../engineering/08-threat-model.md) when extending a provider,
+detector or export path.
 
 ## Product Risks
 
@@ -28,6 +10,8 @@ safety claim or a telemetry leak.
   customer data into telemetry.
 - False positives remove too much content and make operational debugging less useful.
 - Streaming chunks split secrets across boundaries that single-message detectors miss.
+- Progressive consumers can act on prior output before a late stream error.
+- A caller can accidentally replay a projection missing required protocol data.
 - Provider payload shapes drift and bypass adapter coverage.
 - Redaction summaries reveal too much context about the original value.
 - Documentation overstates privacy, compliance, or DLP guarantees.

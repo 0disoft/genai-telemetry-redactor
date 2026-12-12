@@ -1,61 +1,47 @@
-# Product Specification
+# Product contract
 
-Status: Product-shaping
-Owner: repository owner
+GenAI Telemetry Redactor runs inside a Node.js application. It inspects
+LLM exchanges before the application records telemetry. A caller can
+use the redaction core without a provider, or choose an adapter and
+receive both a redacted copy and metadata for a trace.
 
-## Purpose
+## Inputs and outputs
 
-GenAI Telemetry Redactor provides a TypeScript-oriented library/SDK contract for
-redacting LLM telemetry content before export.
+| Input | Contract | Result |
+| --- | --- | --- |
+| Text, JSON-like data or tool arguments | [Core](../library/public-api.md#implemented-core-surface) | A redaction result with counts and warnings. An omitted tool root has no value. |
+| Chat Completions or projected Responses | [OpenAI shapes](../adapters/openai-compatible-shape.md) | A validated projection with policy applied to content and serialized tool arguments |
+| Anthropic Messages | [Messages shapes](../adapters/anthropic-messages-shape.md) | A projection of supported blocks. Explicit extended-block omission can remove entire blocks. |
+| Decoded provider events | [SDK streams](../sdk/public-api.md#provider-streams) | Metadata only by default. Atomic or progressive modes can deliver redacted parts to application code. |
+| Redaction report and explicit metadata | [OpenTelemetry mapping](../otel/genai-mapping-policy.md) | Validated attributes with content capture disabled |
 
-The first product slice targets OpenAI-compatible request/response shapes and
-Anthropic Messages request/response shapes, completion text, prompt messages,
-nested tool-call arguments and results, redaction summary output, and
-OpenTelemetry GenAI metadata mapping. Provider streaming remains metadata-only
-by default. The built-in-only core rolling helper is an explicit opt-in for
-whitespace-boundary text; it is not provider stream-shape proof.
+## Data ownership
 
-## Source of Truth
+The caller controls requests, credentials, retries, timeouts, authorization,
+storage and export. The SDK keeps the original response from `run` separate
+from the redaction result. Never log that pair. Redacted projections can
+lose protocol fields and are unsuitable for replay.
 
-- Product decision: content capture is off by default; opt-in content export must pass
-  through redaction first.
-- Technical owner: repository owner
-- Related ADR: docs/adr/0001-initial-architecture-boundaries.md
+The default detectors cover email, HTTP authorization tokens, API-key-like
+strings and URLs. [Profiles](../library/detector-contract.md) let applications
+choose detectors, add trusted functions and apply structural rules. A match
+produces a category marker by default. Review custom replacements and
+metadata labels for private data. No detector set guarantees complete
+PII discovery, DLP coverage or compliance.
 
-## Required Decisions
+## Failure and export
 
-- Boundary: library functions and SDK middleware for redaction, detector policy,
-  replacement tokens, redaction reports, and telemetry metadata mapping.
-- Data ownership: raw GenAI payloads stay with the caller; the library must not persist
-  raw payloads.
-- Failure and recovery behavior: unknown or failed redaction paths must suppress content
-  export and preserve metadata-only telemetry where safe.
-- Validation needed before merge: VALIDATION.md
+On redaction failure, withhold the failed payload and inspect the
+[error code](../security/redaction-failure-policy.md). Progressive consumers
+must handle late errors because earlier parts cannot be recalled. Choose
+atomic mode when the entire input must validate before delivery.
 
-## MVP Requirements
+Only metadata belongs on spans. SDK content delivery never enables content
+capture in the mapper or span writer. The library has no hosted API,
+database, prompt store, model gateway, provider account or exporter.
 
-- Redact prompt messages, completion text, and tool arguments.
-- Redact Anthropic top-level system prompts, text blocks, tool-use inputs, and
-  tool-result content.
-- Detect common email addresses, bearer tokens, API-key-like strings, and internal or
-  absolute URLs.
-- Allow custom detector hooks with reason codes.
-- Emit replacement tokens that preserve detector category without preserving value.
-- Produce redaction counts and reason summaries.
-- Map safe GenAI metadata to OpenTelemetry span/event helpers.
-- Keep `capture_content` false by default.
+## Compatibility
 
-## Explicit Non-Goals
-
-- Complete DLP or PII coverage.
-- Telemetry backend, prompt storage, model gateway, or provider account management.
-- Legal compliance certification.
-- Provider shapes beyond the explicitly documented OpenAI-compatible and
-  Anthropic Messages adapters.
-
-## Review Blockers
-
-- Raw content capture becomes default behavior.
-- Redaction failure lets raw prompt, completion, or tool arguments pass through.
-- Telemetry examples include real secrets, tokens, customer data, or private URLs.
-- Compatibility or safety claims lack detector fixtures and failure-path evidence.
+Provider support covers only the documented shapes. Changes to detector
+defaults, projections, replacement tokens and mapped attributes require
+fixture evidence and [migration guidance](../library/migration-guide.md).

@@ -1,26 +1,10 @@
-# Diagrams
+# Runtime and release diagrams
 
-Status: Active
+- [System context](system-context.mmd) shows which components the application owns.
+- [Redaction](core-runtime-flow.mmd) separates application data from span attributes.
+- [SDK call](request-lifecycle.mmd) shows the success and exception paths of `run`.
+- [Release](release-flow.mmd) covers staging, human approval and public verification.
+- [Rollback](rollback-flow.mmd) shows how to respond to a regression.
 
-## Purpose
-
-Diagrams should explain redaction and telemetry boundaries, not invent runtime
-infrastructure. Prefer simple flows that show caller code, redaction policy,
-detectors, safe metadata mapping, and the external telemetry exporter.
-
-## Diagram Topics
-
-- Non-streaming redaction before telemetry export.
-- `capture_content: false` default path.
-- Opt-in content capture with detector and replacement policy.
-- Tool argument redaction for nested objects.
-- Streaming content risk and safe metadata-only fallback.
-- OpenTelemetry GenAI metadata mapping.
-
-## Review Blockers
-
-- A diagram shows this repository as owning a telemetry backend, database,
-  hosted API server, prompt store, or model gateway.
-- A diagram includes realistic secrets, private URLs, prompts, completions, or
-  customer identifiers.
-- A diagram implies complete DLP or compliance guarantees.
+For streaming lifecycles and shared budgets see [Architecture](../ARCHITECTURE.md).
+The Mermaid sources describe in-process operations and release steps.

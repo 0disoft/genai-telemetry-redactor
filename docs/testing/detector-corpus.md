@@ -1,6 +1,6 @@
 # Detector Corpus
 
-Status: Product-shaping
+Status: Active
 
 ## Contract
 

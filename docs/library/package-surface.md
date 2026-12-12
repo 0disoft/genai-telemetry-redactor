@@ -1,31 +1,9 @@
-# Package Surface
+# Published package
 
-Status: Active
-Repository Type: library
-
-## Repository Type Contract
-
-This repository type owns public API surface, package compatibility, semantic versioning, migration guidance, distribution artifacts, and consumer-facing deprecation policy.
-
-## Source of Truth
-
-- Product decision: publish a small embeddable redaction package.
-- Technical owner: repository owner
-- Related ADR: docs/adr/0001-initial-architecture-boundaries.md
-
-## Required Decisions
-
-- Public API ownership: documented exports only; internal detector utilities should
-  remain private unless there is a consumer use case.
-- Semantic versioning policy: public export changes and result-shape changes are
-  semver-significant.
-- Runtime and platform compatibility: Node.js `>=22.14.0`, ESM-only TypeScript
-  source with compiled ESM JavaScript and declaration package output, no browser or
-  edge support promise in the first implementation.
-- Package artifact and export surface: no CLI, server, DB migration, or hosted worker
-  is part of the initial package surface.
-- Deprecation and migration policy: old redaction result shapes should receive a
-  migration guide before removal.
+The root manifest declares compiled ESM entry points and corresponding
+type declarations. Use the [public export inventory](public-api.md) to
+choose an import path. Files outside those entry points are internal.
+See [module ownership](package-boundaries.md) and [compatibility](compatibility.md).
 
 ## Implemented Surface Guard
 
@@ -42,7 +20,7 @@ This repository type owns public API surface, package compatibility, semantic ve
   temporary ESM consumer project, then verifies public root and subpath exports with
   runtime imports and TypeScript declaration resolution.
 - `scripts/check-package-compatibility.ts` applies that same fixture to the
-  pinned N-1 npm release and current tarball. Release publishing reruns it against
+  pinned npm baseline and current tarball. Release publishing reruns it against
   the exact newly published registry version.
 - `scripts/check-public-api-docs.ts` compares the documented public export
   inventory with actual package `index.ts` named exports.
@@ -50,11 +28,11 @@ This repository type owns public API surface, package compatibility, semantic ve
   `dist/`.
 - The root `package.json` `files` allowlist is the artifact boundary. It includes
   compiled `dist` entrypoints, internal package manifests, license/security/readme
-  files, and consumer-facing docs only.
+  files, executable examples and selected consumer documentation.
 - The `contract` runner executes the live-looking secret guard, package surface
   guard, public API documentation guard, dry-run artifact guard, and packed
   consumer import guard. The separate `compatibility` runner owns registry-backed
-  N-1 verification so normal unit checks do not silently depend on network state.
+  baseline verification. The contract also runs the TypeScript examples.
 
 ## Review Blockers
 

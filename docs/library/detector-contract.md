@@ -1,6 +1,6 @@
 # Detector Contract
 
-Status: Product-shaping
+Status: Active
 
 ## Contract
 
@@ -22,7 +22,7 @@ not proof of complete PII or DLP coverage.
   same-start overlaps are reported with `overlapping_detection`. Partial overlaps
   from different starts fail closed with `overlapping_detection` because the
   redactor cannot prove that the non-overlapping suffix is safe to export.
-- Built-in MVP categories are email, bearer or HTTP auth token, API-key-like
+- Default categories are email, bearer or HTTP auth token, API-key-like
   strings including common cloud and source-control token shapes, and URL.
 - Custom detectors must be isolated so thrown errors cannot leak raw input.
 - Detector metadata inspection is isolated as well. A detector object, reason
@@ -138,7 +138,7 @@ against each combined plan. All calls in the same operation share
 
 ### Incremental predicates
 
-Only the separate [fixed-width interface](../adr/0024-window-detectors.md)
+Only the separate [fixed-width interface](public-api.md#fixed-width-custom-streaming-in-110)
 accepts custom predicates for incremental delivery. Return a boolean for
 the complete window without consulting other windows or retaining content.
 Use buffered final flush for existing batch detectors and profiles.

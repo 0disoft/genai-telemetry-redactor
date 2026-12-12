@@ -10,10 +10,12 @@ represent what happened without preserving raw sensitive content.
 ## Integrity Rules
 
 - Replacement tokens must not encode the original secret.
-- Redaction counts must match detector matches after policy decisions.
+- Count selected replacements after overlap resolution and structural actions.
+  Both mask and omit contribute to `omitted`.
 - Reason labels must be stable enough for tests and telemetry dashboards.
-- Tool argument redaction must preserve object shape when possible while
-  replacing sensitive leaf values.
+- Preserve tool argument shape and numeric lexemes except where structural
+  policy explicitly replaces or removes a value. Apply array rules against
+  original indexes before compacting the result.
 - Safe metadata must stay separate from content-bearing fields.
 - Redaction failure must not produce partial content export.
 

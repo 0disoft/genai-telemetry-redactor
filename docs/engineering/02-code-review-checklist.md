@@ -11,7 +11,7 @@ notes.
 ## Checklist
 
 - Source-of-truth docs are updated when public behavior changes.
-- `capture_content: false` remains the default.
+- The mapper accepts only `captureContent?: false`.
 - Redaction runs before telemetry export.
 - Failure paths do not include raw content in logs, errors, spans, events, or
   summaries.
@@ -25,4 +25,4 @@ notes.
 - Raw sensitive content appears anywhere in the diff.
 - Validation is skipped without a reason and remaining risk.
 - Generated output is treated as source truth.
-- Placeholder API, DB, or ops docs become active contracts accidentally.
+- An undocumented service or persistence requirement enters the library.

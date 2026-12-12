@@ -1,7 +1,10 @@
 flowchart TD
-  Change["Library or SDK change"] --> Docs["Update source-of-truth docs"]
-  Docs --> Tests["Run detector / SDK / docs checks"]
-  Tests --> Safety{"Safe defaults preserved?"}
-  Safety -- "yes" --> Version["Apply semver and migration notes"]
-  Version --> Release["Package release"]
-  Safety -- "no" --> Stop["Stop release"]
+  Tag["Version tag on a main commit"] --> Check["Validate package, tag and consumers"]
+  Check --> Published{"Exact version on npm?"}
+  Published -- No --> Stage["Stage with provenance"]
+  Stage --> Approve["Maintainer reviews and approves with npm 2FA"]
+  Approve --> Wait["Confirm registry visibility and rerun tag workflow"]
+  Wait --> Check
+  Published -- Yes --> Verify["Install and test public version"]
+  Verify -- Success --> Release["Create or confirm GitHub release"]
+  Verify -- Failure --> Stop["Investigate without republishing"]

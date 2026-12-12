@@ -29,6 +29,19 @@ Safe metadata may still be emitted when it does not include raw content.
 - Do not echo original exception messages when they may include raw input.
 - Preserve enough metadata for diagnosis without raw content.
 
+## Delivery boundaries
+
+- A failed request or response projection returns no partial payload.
+  `run` keeps the original provider response separate and rethrows original
+  provider exceptions. Do not serialize either into telemetry.
+- A failed report callback produces `report_callback_failed`. It does not
+  invalidate a successful redaction or retry the provider call.
+- A progressive stream can fail after earlier delivery. Check the terminal
+  event and never substitute unprocessed input. Choose atomic mode for
+  full input validation before delivery.
+- The span writer returns `false` on invalid attributes or a writer exception.
+  The caller owns any effects already performed by the span implementation.
+
 ## Review Blockers
 
 - A failure path exports partially redacted content.

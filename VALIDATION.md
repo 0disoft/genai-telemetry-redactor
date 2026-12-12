@@ -1,40 +1,21 @@
 # Validation
 
-Status: Active
+Use `pnpm run <name>` from the repository root after
+`pnpm install --frozen-lockfile`. [Development](DEVELOPMENT.md) lists the
+toolchain. Commands are defined in [package.json](package.json).
 
-## Validation Source of Truth
+| Goal | Command |
+| --- | --- |
+| Run the main CI gate | `pnpm run check` |
+| Run the focused suite | `pnpm run smoke` |
+| Verify packed consumers against npm | `pnpm run compatibility` |
+| Review publish prerequisites | `pnpm run release-readiness` |
+| Check the upstream mapping | `pnpm run otel-semconv:drift` |
 
-This document owns stable validation names for the GenAI telemetry redaction
-library and SDK scaffold.
-
-## Standard Validation Names
-
-- format
-- lint
-- typecheck
-- build
-- test
-- contract
-- release-readiness
-- migration-check
-- compatibility
-- otel-semconv-drift
-- detector-quality
-- policy-quality
-- performance
-- smoke
-- docs
-- check
-
-## Required Final Report
-
-Final responses must list executed validations, passed validations, skipped validations, skip reasons, and remaining risk.
-
-## Runner Policy
-
-Task runner files are optional. Runner `none` means no executable task runner is generated.
-If a runner is generated, runner command names must match this document.
-Unconfigured runner commands must fail, not pass with a fake success.
+Registry-backed checks and the upstream comparison require network access.
+The contract check also uses npm to pack and install a local tarball.
+List completed checks, failures, skipped checks with reasons and remaining
+risk in the final report. A missing runner cannot count as a pass.
 
 ## Configured Runner Commands
 
@@ -55,7 +36,7 @@ Unconfigured runner commands must fail, not pass with a fake success.
 - release-readiness: npm staged-publish blocker check for package metadata,
   required release files, publishing policy, and trusted publishing workflow
   readiness.
-- otel-semconv-drift: compare the pinned OpenTelemetry GenAI semantic-convention
+- otel-semconv-drift (`pnpm run otel-semconv:drift`): compare the pinned OpenTelemetry GenAI semantic-convention
   commit with upstream `main`. This validation requires network access and reports
   drift without changing the pin. It compares mapped definition blocks in
   both exact registry snapshots and reports changed, unchanged or missing keys.
@@ -84,11 +65,3 @@ Unconfigured runner commands must fail, not pass with a fake success.
 
 Repository hygiene file changes must check line-ending churn, binary diff pollution,
 tracked secret files, ignored build/cache artifacts, and generated-output drift.
-
-## Scope
-
-backend validation routes must stay stack-neutral unless a runner file explicitly defines a command.
-
-## Repository Shape
-
-library, sdk validation must stay repository-shape focused and must not imply generated application source code.

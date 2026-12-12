@@ -9,9 +9,8 @@ service even though the product boundary is a library and SDK middleware.
 
 ## Decision
 
-Move backend placeholders under `docs/non-goals/backend-placeholders/` and keep
-them out of source-of-truth routing. They document non-goals, not active product
-contracts.
+The original decision moved backend placeholders into a separate non-goals
+folder and excluded them from product contracts.
 
 ## Consequences
 
@@ -19,3 +18,10 @@ contracts.
 - Future hosted API or database work needs a new ADR.
 - `ssealed doctor` will continue to report scaffold drift after intentional
   customization.
+
+## Follow-up after 1.10.0
+
+The parked OpenAPI examples, DBML and empty migration and seed guides were
+removed during documentation cleanup. Their history remains in Git. The
+[product contract](../product/02-spec.md) records the same exclusions.
+Introducing a hosted surface still requires a new decision.

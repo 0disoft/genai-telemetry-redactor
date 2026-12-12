@@ -1,42 +1,22 @@
-# Public API
+# Library API
 
-Status: Product-shaping
-Repository Type: library
+Import from `genai-telemetry-redactor` or a documented subpath.
+The package ships compiled ESM and TypeScript declarations for Node.js
+22.14.0 and later. See [compatibility](compatibility.md) and
+[versioning](semver.md) before changing public behavior.
 
-## Repository Type Contract
+| Task | Contract |
+| --- | --- |
+| Process text, structured data and parsed tool arguments | [Core](#implemented-core-surface) · [Traversal budgets](traversal-and-limits.md) |
+| Customize detection or field handling | [Detectors](detector-contract.md) · [Structural rules](#structural-policies-in-100) · [Policy tools](#policy-tools-in-19) |
+| Adapt a provider request and response | [OpenAI](#implemented-openai-compatible-adapter-surface) · [Anthropic](#implemented-anthropic-messages-adapter-surface) |
+| Process streams | [SDK modes](../sdk/public-api.md#provider-streams) · [Fixed-width predicates](#fixed-width-custom-streaming-in-110) |
+| Write span attributes | [Metadata mapping](#implemented-opentelemetry-metadata-surface) |
 
-This repository type owns public API surface, package compatibility, semantic versioning, migration guidance, distribution artifacts, and consumer-facing deprecation policy.
-
-## Source of Truth
-
-- Product decision: expose redaction and telemetry mapping contracts, not a gateway or
-  storage service.
-- Technical owner: repository owner
-- Related ADR: docs/adr/0001-initial-architecture-boundaries.md
-
-## Required Decisions
-
-- Public API ownership: `redactText` first, then prompt/completion/tool argument
-  helpers, provider adapters, detector hooks, replacement-token configuration,
-  redaction result reports, and OpenTelemetry metadata mapper helpers.
-- Package boundary ownership: core redaction must stay provider-agnostic; adapters
-  own provider shapes; OTel helpers own safe metadata mapping; SDK helpers own caller
-  ergonomics only.
-- Semantic versioning policy: detector defaults, replacement token categories, result
-  field names, and mapper output shape are public contracts once released.
-- Runtime and platform compatibility: Node.js `>=22.14.0` with ESM-only
-  TypeScript output; APIs must avoid assuming a server, database, or telemetry
-  backend.
-- Package artifact and export surface: library package with documented exports only.
-- Deprecation and migration policy: breaking output-shape or default-detector changes
-  require migration notes and corpus examples.
-
-## Initial API Shape
-
-- Input: provider payloads, plain strings, message arrays, tool argument objects, and
-  optional policy.
-- Output: sanitized value, redaction report, warnings, and safe telemetry metadata.
-- Default: content capture disabled and raw input never written to logs.
+Check `ok` before consuming a projected value. Keep original payloads
+outside telemetry. Only the SDK combines provider results with mapped
+metadata. The [failure policy](../security/redaction-failure-policy.md)
+covers unsupported inputs and delivery errors.
 
 ## Documented Export Inventory
 
@@ -355,13 +335,14 @@ This repository type owns public API surface, package compatibility, semantic ve
 - Unknown top-level fields, unknown content block types, role/block mismatches,
   accessors, symbols, and non-plain objects fail closed with
   `unsupported_provider_shape` and return no provider payload.
-- Image, document, search-result, thinking, redacted-thinking, server-tool, and
-  beta-only blocks are intentionally unsupported until dedicated fixtures and
-  content policies are reviewed.
+- Extended blocks are rejected by default. For non-streaming calls,
+  [explicit omission](#anthropic-projections-in-110) validates and removes
+  supported images, documents, thinking, search results and server tools.
+  Unknown variants still fail the operation.
 
 ## Reusable SDK and span integration
 
-- `createTelemetryRedactor(options)` exposes `redact` and `run` with independent
+- `createTelemetryRedactor(options)` exposes `redact`, `run` and `stream` with independent
   call budgets. See [the SDK contract](../sdk/public-api.md#reusable-redactors).
 - `applyRedactionMetadata(span, metadata)` validates mapped attributes and
   calls the caller's synchronous `setAttributes` method once. See the
@@ -411,15 +392,16 @@ The standalone OpenAI stream event helper remains metadata-only.
 ## Implemented SDK Surface
 
 - `withRedactedTelemetry(options)`: explicit-adapter helper that combines
-  OpenAI-compatible or Anthropic Messages redaction and OTel metadata mapping.
+  Chat, projected Responses or Anthropic Messages redaction and OTel metadata mapping.
 - The helper returns redacted request/response payloads only when every requested
   redaction step succeeds.
 - On failure, the helper returns safe metadata, report, warnings, and safe error
   details without returning partial payloads.
 - Unknown adapter names from untyped callers return a safe failure, and
   adapter-specific option bags cannot override core detector policy.
-- The helper accepts optional report callbacks that receive reports and metadata
-  only. Callback exceptions are converted to a `report_callback_failed` warning
+- The helper accepts optional report callbacks that receive snapshots of the
+  report, telemetry and sanitized report context. Callback exceptions
+  produce a `report_callback_failed` warning
   so redacted payloads are not discarded after successful redaction.
 
 ## Review Blockers
@@ -635,7 +617,7 @@ points) and a synchronous pure `matches(window)` predicate. Invalid settings
 throw TypeError. The returned `WindowTextStreamRedactor` has synchronous
 `push(string)` and `close()` methods returning a redaction result for a rolling
 chunk. Counts describe that call. No built-ins or batch profiles run here.
-See [ADR 0024](../adr/0024-window-detectors.md) for overlap and release rules.
+See [ADR 0024](https://github.com/0disoft/genai-telemetry-redactor/blob/main/docs/adr/0024-window-detectors.md) for overlap and release rules.
 Chunks over 4096 UTF-16 units fail with max_string_length_exceeded. Input
 or output over one million units fails with max_total_string_length_exceeded.
 Create a fresh instance after failure or close.

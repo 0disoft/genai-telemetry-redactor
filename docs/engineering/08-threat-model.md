@@ -20,7 +20,7 @@ internal URLs, or tool arguments to logs, traces, events, examples, or fixtures.
 
 ## Controls
 
-- `capture_content: false` by default.
+- Metadata-only span attributes and default metadata-only provider streams.
 - Redaction before telemetry export.
 - Fail-closed content export on redaction failure.
 - Fixture-backed detector corpus and custom detector hooks.

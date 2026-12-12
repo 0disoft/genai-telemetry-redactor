@@ -4,12 +4,12 @@ Status: Accepted
 
 ## Contract
 
-The project should publish as a package, not deploy as a service. The first npm
-package name is `genai-telemetry-redactor`.
+The [release workflow](../../.github/workflows/release.yml) publishes
+`genai-telemetry-redactor`. Follow the [release checklist](../ops/release.md).
 
 ## Policy
 
-- Start with one consumer-facing package.
+- Publish one consumer-facing package.
 - Keep internal package boundaries private until independent publishing is
   justified.
 - Use pnpm workspace layout for implementation.
@@ -27,14 +27,14 @@ package name is `genai-telemetry-redactor`.
   files.
 - Verify current npm trusted publishing requirements before writing workflow
   files because npm and CI requirements can change.
-- Before staging, install the pinned N-1 baseline and the current packed artifact
+- Before staging, install the [pinned baseline](../library/compatibility.md) and the current packed artifact
   into the shared consumer fixture.
 - CI submits a release with npm staged publishing. A maintainer must review and
   approve the staged package with 2FA in npm before it becomes public. Stage
   approval is a human-only proof-of-presence boundary and is not automated with
   an npm token.
 - After approval, rerun the tag workflow. It installs the exact public version
-  and the pinned N-1 baseline into the shared consumer fixture. Do not treat a
+  and the [pinned baseline](../library/compatibility.md) into the shared consumer fixture. Do not treat a
   local tarball check as proof that the registry artifact is consumable.
 - After exact registry compatibility passes, create the GitHub Release from the
   same tag and commit. The step is idempotent so a manually created release is
@@ -43,12 +43,11 @@ package name is `genai-telemetry-redactor`.
   wait until the exact version is visible in the npm registry before rerunning;
   an early rerun can correctly fail because the staged version already reserves
   that semver version.
-- Poll exact-version registry metadata for at most 60 seconds before the
-  post-publish install. A successful publish can precede public registry
-  visibility briefly; an exhausted visibility window remains a release failure.
-- Keep `pnpm run release-readiness` outside the normal `check` runner while the
-  package is intentionally unpublished. It must fail with explicit blockers until
-  package metadata and trusted publishing workflow requirements are satisfied.
+- The public consumer check makes up to 12 visibility checks with five seconds
+  between retries. Registry lookup time is additional. A missing version or
+  exhausted install retries fail the release.
+- Run `pnpm run release-readiness` separately from `check`. It verifies
+  package metadata, policy and workflow configuration before staging.
 
 ## Verification Evidence
 

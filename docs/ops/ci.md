@@ -1,26 +1,31 @@
-# CI
+# Continuous integration
 
-Status: Active
+[CI](../../.github/workflows/ci.yml) runs on pull requests and pushes to
+`main` with read-only repository permissions. The matrix covers Node.js
+22.14.0 and 24.x. Each job installs the frozen lockfile with pnpm 12.29.0,
+runs `pnpm run check` and `pnpm run smoke`, then collects a performance sample.
 
-## Operational Contract
+## Required gates
 
-CI proves package safety before release with GitHub Actions. The workflow is
-`.github/workflows/ci.yml` and it runs on pull requests and pushes to `main`.
-The workflow uses Node.js `22.14.0` and `24.x`, pnpm `12.29.0`, and read-only
-repository permissions.
+The [validation reference](../../VALIDATION.md) lists the individual
+checks. In particular, `docs` scans for live-looking secrets. The separate
+`contract` step checks named exports against both API inventories, inspects
+the tarball and runs the TypeScript examples. A documentation scan alone
+cannot establish API or example compatibility.
 
-## Required Gates
+## Consumer and release jobs
 
-- test: detector, policy, mapping, failure, and SDK behavior.
-- docs: source-of-truth docs and examples remain aligned.
-- check: repository-level safety and hygiene checks.
-- smoke: focused package behavior checks for core redaction, adapters, OTel
-  mapping, and SDK wrapper behavior.
-- migration-check: package contract, version, N-1 baseline, and migration-guide
-  alignment.
-- performance: broad median and p95 ceilings for synthetic hot-path workloads.
-- otel-semconv-drift: scheduled advisory comparison against upstream `main`; it
-  can write only a deduplicated review issue and cannot change repository content.
+[Compatibility](../../.github/workflows/compatibility.yml) exercises Node.js
+22.14.0 and the latest 22.x patch against a [fixed npm baseline](../library/compatibility.md)
+and the current tarball. Release verification uses Node.js 24.x and a
+pinned npm CLI. The [tag workflow](release.md) is the only publisher.
+
+## Advisory mapping check
+
+[Semantic convention drift](../../.github/workflows/otel-semconv-drift.yml)
+runs weekly or on manual dispatch. It records the compared revisions and
+maintains a single review issue. It has no permission to update the pin.
+See [the mapping policy](../otel/genai-mapping-policy.md).
 
 ## Artifact Policy
 
@@ -34,7 +39,4 @@ performance baseline automatically.
 
 ## Validation
 
-- Release blocker status: failing tests, unsafe examples, or unreviewed detector
-  default changes block release.
-- Remaining operational risk: CI validates the package and docs, but does not
-  publish npm artifacts or deploy services.
+Failing tests, unsafe examples or unreviewed detector default changes block release.

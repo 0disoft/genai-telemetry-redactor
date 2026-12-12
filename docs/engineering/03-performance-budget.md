@@ -13,7 +13,7 @@ acceptable.
 - Detector latency per prompt, completion, and tool argument payload.
 - Payload size after redaction and metadata mapping.
 - Memory overhead for nested tool arguments.
-- Streaming buffer size when streaming support is implemented.
+- Retained stream buffers, concurrent parts and pending output.
 - Package size and dependency footprint for SDK consumers.
 
 ## Current Thresholds
@@ -34,7 +34,7 @@ median / p95 ceilings in milliseconds cover 100 calls with a shared profile
 512 email matches (10 / 40), each provider request and response (2 / 10),
 and 50 asynchronous custom detector passes (8 / 30).
 
-The checked-in baseline owns iteration counts and thresholds. Tightening a limit
+The [checked-in baseline](../../scripts/performance-baseline.json) owns iteration counts and thresholds. Tightening a limit
 requires repeatable CI evidence; loosening one requires a reviewed reason. Security
 and fail-closed behavior still take priority over passing the timing gate.
 

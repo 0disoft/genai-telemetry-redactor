@@ -2,6 +2,11 @@
 
 Status: Accepted
 
+> Later decisions cover [provider events](0018-provider-streams.md),
+> [part delivery](0019-versioned-projections.md) and
+> [fixed-width predicates](0024-window-detectors.md). See the
+> [current SDK modes](../sdk/public-api.md#provider-streams).
+
 ## Context
 
 Streaming GenAI responses can split sensitive values across chunk boundaries. A

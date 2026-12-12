@@ -1,41 +1,16 @@
-# SDK Public API
+# SDK API
 
-Status: Product-shaping
-Repository Type: sdk
+Import from `genai-telemetry-redactor` or `genai-telemetry-redactor/sdk`.
+Select an adapter for every operation or configure a reusable instance.
 
-## Repository Type Contract
+| Input | Entry point | What to keep |
+| --- | --- | --- |
+| Existing request and optional response | [`withRedactedTelemetry`](#implemented-sdk-surface) or [`redact`](#reusable-redactors) | Inspect `ok` before reading a projection. |
+| A function that performs a provider call | [`run`](#reusable-redactors) | Keep the original response with the application. |
+| Async iterable of decoded events | [`stream`](#provider-streams) | Check the terminal event, including after progressive delivery. |
 
-This repository type owns public API, compatibility, examples, versioning, and consumer migration.
-
-## Source of Truth
-
-- Product decision: make safe integration the default path for callers.
-- Technical owner: repository owner
-- Related ADR: docs/adr/0001-initial-architecture-boundaries.md
-
-## Required Decisions
-
-- SDK ownership boundary: adapter helpers for GenAI request/response boundaries, not
-  model routing or telemetry storage.
-- SDK public contract: `withRedactedTelemetry`, provider adapter hooks, detector
-  configuration, capture policy, and redaction report callbacks.
-- SDK non-ownership: provider credentials, retry policy, routing, tenant
-  authorization, telemetry exporter configuration, and prompt storage stay with the
-  caller.
-- SDK validation evidence: examples must use fake sample values and fixture-backed
-  expected redaction reports.
-- SDK release or rollout policy: new provider wrappers ship behind explicit adapter
-  selection.
-- SDK compatibility and migration policy: wrapper behavior changes require migration
-  notes and before/after examples.
-
-## Initial SDK Use Cases
-
-- Wrap an OpenAI-compatible or Anthropic Messages client call and emit
-  metadata-only telemetry.
-- Redact nested tool arguments before creating telemetry events.
-- Register a custom detector for project-specific identifiers.
-- Inspect redaction counts without reading raw content.
+Pass only telemetry to the [span writer](../otel/genai-mapping-policy.md#optional-span-writer).
+See the [examples](examples-and-samples.md) and [migration guide](../library/migration-guide.md).
 
 ## Documented Export Inventory
 
@@ -114,7 +89,7 @@ See [telemetry-redactor.ts](../../examples/telemetry-redactor.ts).
 ## Implemented SDK Surface
 
 - `withRedactedTelemetry(options)`: explicit-adapter helper for already available
-  OpenAI-compatible or Anthropic Messages request and optional response payloads.
+  Chat, projected Responses or Anthropic Messages requests and optional responses.
 - `options.adapter` accepts `"openai-compatible"`, `"openai-responses"` and
   `"anthropic-messages"`. Provider wrappers remain explicit adapter selections.
   Both OpenAI modes use `openAICompatible.redactToolNames`. Responses expects
@@ -147,9 +122,8 @@ See [telemetry-redactor.ts](../../examples/telemetry-redactor.ts).
   treated as labels, not content; unsafe values are dropped and listed by key.
   The SDK preserves the key for caller-owned deduplication but does not keep an
   internal idempotency cache or suppress duplicate callback invocations.
-- `options.onReport(report, telemetry)` receives redaction report and safe metadata
-  only, not raw request or response payloads. The callback also receives safe
-  report context so external metrics, logs, or audit writes can deduplicate
+- `options.onReport(report, telemetry, context)` receives the report, mapped
+  metadata and sanitized report context. External audit writes can deduplicate
   retries without reading payload content. If the callback throws, the SDK keeps
   the redacted result and adds `report_callback_failed` to returned warnings and
   telemetry warning codes. Promise-returning callbacks are awaited and rejected
@@ -358,7 +332,7 @@ further content after that snapshot. Atomic validates the full operation
 before starting delivery. Consumers needing a single result should use the
 collector and publish only on complete. Provider time and consumer pauses count
 against maxTotalDurationMs while reading. Use a signal to interrupt a
-pending read. See [limits and lifecycle](../testing/streaming-risk.md)
+pending read. See [limits and lifecycle](https://github.com/0disoft/genai-telemetry-redactor/blob/main/docs/testing/streaming-risk.md)
 and [the example](../../examples/provider-stream.ts).
 
 ## Non-Ownership

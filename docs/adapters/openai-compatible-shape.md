@@ -1,16 +1,9 @@
-# OpenAI-Compatible Shape
+# OpenAI-compatible shapes
 
-Status: Active
-
-## Contract
-
-The first adapter targets OpenAI-compatible request and response shapes without
-depending on a provider SDK. It should use structural handling and explicitly
-warn on unsupported shapes.
-
-The implemented surface is a payload adapter, not a provider client wrapper. It
-does not own credentials, retries, routing, HTTP transport, span export, or model
-gateway behavior.
+Choose `openai-compatible` for Chat and completion payloads or
+`openai-responses` for [projected Responses items](#responses-projections).
+Both consume plain data. The caller owns credentials, transport, retries,
+model routing and telemetry export.
 
 ## Content-Bearing Areas
 
@@ -18,9 +11,9 @@ gateway behavior.
 - Completion and response text.
 - Tool call names only when caller policy marks them content-bearing.
 - Tool call function arguments and nested argument payloads.
-- Provider streaming chunks remain metadata-only until OpenAI-compatible event
-  ordering, cancellation, and content-shape redaction are proven. The core
-  built-in rolling helper alone does not satisfy this adapter gate.
+- For [Chat events](#chat-event-streams) and [Responses events](#responses-event-streams),
+  use the [SDK stream modes](../sdk/public-api.md#provider-streams).
+  The standalone event helper always omits content.
 
 ## Implemented Behavior
 
@@ -35,8 +28,8 @@ gateway behavior.
   `choices[].message.content`, `choices[].message.tool_calls`, and nested
   `function.arguments`.
 - Tool-call `function.arguments` strings are parsed as JSON when possible,
-  redacted through tool-argument traversal, and reconstructed by replacing only
-  changed string tokens. Numeric lexemes, including integers beyond JavaScript's
+  redacted through tool-argument traversal, and reconstructed with source edits
+  for replacements and structural omissions. Numeric lexemes, including integers beyond JavaScript's
   safe integer range, and unchanged whitespace or escapes are preserved exactly.
   Duplicate object keys fail closed because collapsing them or falling back to
   raw-text inspection could leave an earlier or escaped value uninspected.
@@ -67,9 +60,8 @@ gateway behavior.
 
 ## Unknown Shape Policy
 
-Unknown or unsupported shapes must not be assumed safe. The adapter should omit
-content-bearing telemetry and emit a safe warning such as
-`unsupported_provider_shape`.
+Unsupported provider shapes return a failure with `unsupported_provider_shape`
+and no projected payload.
 
 Shape inspection failures from getters, proxies, or non-plain provider objects
 also fail closed without propagating the original exception. Malformed adapter

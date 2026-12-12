@@ -1,12 +1,17 @@
 sequenceDiagram
-  participant App as Caller app
-  participant Redactor as Redactor SDK
-  participant Provider as LLM provider
-  participant Telemetry as Telemetry exporter
-
-  App->>Redactor: wrap request metadata and optional content
-  Redactor->>Provider: call provider through caller-owned client
-  Provider-->>Redactor: response or stream event
-  Redactor->>Redactor: redact content before telemetry export
-  Redactor-->>Telemetry: safe GenAI metadata and redaction summary
-  Redactor-->>App: provider response
+  participant App as Application
+  participant SDK as Redactor
+  participant Call as Caller execute callback
+  participant Span as Caller span
+  App->>SDK: run with request and execute
+  SDK->>Call: execute once
+  alt Provider returns
+    Call-->>SDK: Original response
+    SDK->>SDK: Redact pair and map report
+    SDK-->>App: Original response and separate redaction result
+    App->>Span: Apply validated metadata only
+  else Provider throws
+    Call-->>SDK: Exception
+    SDK->>SDK: Await request-only reporting
+    SDK-->>App: Rethrow original exception
+  end

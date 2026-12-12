@@ -1,6 +1,6 @@
 # Traversal and Limits
 
-Status: Product-shaping
+Status: Active
 
 ## Contract
 
@@ -33,16 +33,17 @@ instead of being coerced into `{}`.
   `maxDetectorDurationMs`.
 - Maximum total redaction operation duration: configurable through
   `maxTotalDurationMs`.
-- Maximum buffered stream length for explicit final-flush streaming redaction:
-  configurable through `maxStreamBufferLength`.
+- `maxStreamBufferLength` caps buffered text, retained rolling suffixes
+  and pending provider input according to the [stream mode](../sdk/public-api.md#provider-streams).
+  [Window predicates](public-api.md#fixed-width-custom-streaming-in-110) have separate limits.
 - Circular reference behavior: fail closed with `circular_reference`.
 - Non-plain object behavior: fail closed with `unsupported_json_like`.
 - Getter, proxy, or iterator failures during JSON-like inspection: fail closed
   with `unsupported_json_like` without propagating original exception text.
 - Content-bearing object key behavior: fail closed with `unsafe_object_key`.
-- Shared reference behavior: reuse the first redacted clone for repeated
-  references to the same object, without re-running descendant redaction or
-  double-counting descendant detections. Circular references still fail closed
+- Shared reference behavior: when no pending path rule applies, reuse the
+  completed clone for repeated references to the same object. This avoids
+  repeating descendant redaction and double-counting detections. Circular references still fail closed
   with `circular_reference`.
 
 The JSON-like traversal applies aggregate defaults to avoid turning redaction into

@@ -2,6 +2,9 @@
 
 Status: Accepted
 
+> [ADR 0023](0023-metadata-only-otel.md) resolves the original capture
+> question. OpenTelemetry receives metadata only, including after successful redaction.
+
 ## Context
 
 GenAI observability needs model, token, latency, error, and tool-call telemetry,

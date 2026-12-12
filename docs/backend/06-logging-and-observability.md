@@ -1,38 +1,33 @@
-# Logging and Observability
+# Logging and observability
 
-Status: Product-shaping
+The application decides which traces to sample, where to send them and
+how long to retain them. The library maps validated metadata in memory.
+It has no authentication service, tenant policy, HTTP error model or database.
 
-## Backend Contract
+## What belongs on a span
 
-This repository does not currently own a hosted backend API. For this project,
-logging and observability means the library contract for safe telemetry emission.
+1. Choose the provider explicitly. Use trusted model labels or set
+   `extractMetadata: false` on a reusable redactor. A label can be syntactically
+   valid and still identify a customer.
+2. Pass only `result.telemetry` to `applyRedactionMetadata(span, metadata)`.
+   For provider streams, use the terminal event. See the
+   [attribute list and writer contract](../otel/genai-mapping-policy.md).
+3. Handle a `false` writer result. A writer may throw after starting a write.
+   Never retry with a payload or serialize the original exception.
 
-The core rule is simple: raw prompts, completions, tool arguments, API keys, bearer
-tokens, customer identifiers, and private URLs must not be logged or exported by
-default. The OTel mapper and writer accept metadata only under [ADR 0023](../adr/0023-metadata-only-otel.md).
-Any separate application-owned content export requires explicit opt-in after
-redaction.
+The mapper accepts `captureContent?: false`. It never records message text,
+tool arguments, field paths, reasoning, media or redacted projections.
+`genai_redactor.content_capture.enabled` is always false. Use aggregate
+status, reason counts and timings for diagnostics.
 
-## Required Decisions
+## What stays in the application
 
-- API owner: not applicable until a hosted adapter exists.
-- Auth model: not applicable for the library core.
-- Authorization checks: callers own authorization before invoking the library.
-- Persistence model: no raw-content persistence.
-- Error response policy: library errors and warnings must never include raw sensitive
-  values.
-- Telemetry mapping: OpenTelemetry GenAI metadata helpers must emit redaction summaries
-  without raw content.
-- Streaming mapping: provider stream events remain metadata-only by default.
-  Explicit rolling core output may be exported only after a successful built-in
-  whitespace-boundary result; retained suffixes and failures are never telemetry.
+Keep the original provider exchange, credentials, private URLs, callback
+context and stream parts outside the span writer. In particular, `run`
+returns the original provider response even if redaction fails.
+The caller controls provider cancellation and must also bound report callbacks.
 
-## Merge Blockers
-
-- A log, span, event, warning, or error includes unredacted prompt, completion, tool
-  argument, token, URL, or customer text.
-- Content capture is enabled by default.
-- Redaction failure exports raw content instead of suppressing content fields.
-- Redaction summary fields reveal enough context to reconstruct the original value.
-- A guessed fixed holdback or provider chunk boundary is treated as proof that
-  rolling content is safe.
+If a payload is unsupported, record the [failure category](../security/redaction-failure-policy.md)
+and omit the content. For [progressive streams](../sdk/public-api.md#provider-streams),
+stop consuming parts on error. Earlier deliveries cannot be withdrawn.
+Successful redaction does not authorize export to another destination.

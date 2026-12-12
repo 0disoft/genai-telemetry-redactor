@@ -15,8 +15,8 @@ implementation starts.
 - What happens when redaction fails?
 - Does the change alter detector defaults, replacement token format, or reason
   labels?
-- Does the change assume a provider shape beyond OpenAI-compatible requests and
-  responses?
+- Does it handle only documented Chat, Responses or Messages shapes?
+  How does it reject unsupported fields and event sequences?
 - Does the change require a new OpenTelemetry GenAI convention version decision?
 - Is streaming content involved, and how are chunk boundaries handled?
 - Are examples and fixtures synthetic and safe?

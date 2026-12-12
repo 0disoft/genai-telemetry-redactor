@@ -5,16 +5,14 @@ Status: Accepted
 ## Context
 
 The scaffold originally contained backend-shaped placeholder files because the
-repository was initialized with backend scope. Those placeholders are parked
-under `docs/non-goals/backend-placeholders/`. The actual product boundary is a
+repository was initialized with backend scope. See [ADR 0012](0012-remove-hosted-api-and-db-placeholders.md) for their retirement. The actual product boundary is a
 library plus SDK middleware for GenAI telemetry redaction.
 
 ## Decision
 
-The source of truth is documentation-first until implementation begins. Contract
-priority is:
+Review implementation, tests and documentation together. Contract priority is
 
-1. `docs/product/02-spec.md` for product scope, non-goals, and MVP behavior.
+1. `docs/product/02-spec.md` for product scope, non-goals and supported behavior.
 2. `docs/library/public-api.md` for library-level public API.
 3. `docs/sdk/public-api.md` for SDK middleware and wrapper behavior.
 4. `docs/backend/06-logging-and-observability.md` for telemetry safety and
@@ -35,12 +33,11 @@ contracts unless a future ADR explicitly expands the repository into a service.
   docs.
 - OpenTelemetry GenAI mapping changes must name the convention version or state
   why the version remains undecided.
-- Content export behavior must preserve `capture_content: false` as the default.
+- [ADR 0023](0023-metadata-only-otel.md) keeps the OTel mapper and writer metadata-only.
 
 ## Review Blockers
 
-- A change updates parked placeholder API or DB files while leaving public API
-  and SDK docs stale.
+- A change treats an archived API or database placeholder as a live contract.
 - A change makes examples look like live credentials, private URLs, or customer
   content.
 - A change adds a new public contract without naming validation evidence.

@@ -10,7 +10,7 @@ customer identifiers.
 
 ## Mapping Rules
 
-[ADR 0023](../adr/0023-metadata-only-otel.md) excludes content capture even
+[ADR 0023](https://github.com/0disoft/genai-telemetry-redactor/blob/main/docs/adr/0023-metadata-only-otel.md) excludes content capture even
 for successful redacted results. SDK content delivery is a separate operation.
 
 - Treat the upstream OpenTelemetry GenAI semantic conventions as Development until

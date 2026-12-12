@@ -5,7 +5,7 @@ Status: Accepted
 ## Context
 
 Runtime and module format affect package exports, tests, examples, and release
-automation. The current repository has no implementation yet.
+automation. This decision preceded implementation. See the [current runtime matrix](../library/compatibility.md).
 
 ## Decision
 

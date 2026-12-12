@@ -2,6 +2,10 @@
 
 Status: Accepted for 1.1.0. Extends ADR 0019.
 
+> Since 1.5, eligible profiles can opt into Chat prefix delivery.
+> See [profile rolling](../sdk/public-api.md#profile-rolling-in-15) for
+> the eligibility checks and fallback behavior.
+
 ## Decision
 
 Keep the 1.0 defaults. Independent delivery requires explicit progressive

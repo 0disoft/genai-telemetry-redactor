@@ -1,17 +1,30 @@
 # Architecture
 
-Status: Product-shaping
+The [product contract](docs/product/02-spec.md) covers an in-process library.
+The application supplies data and policy, runs provider calls and controls
+the exporter. The package returns redaction results and metadata. It never
+persists the exchange.
 
-## Boundary
+## Request path
 
-This repository owns the in-process boundary between GenAI calls and telemetry export.
-It consumes model-provider request/response objects, tool-call payloads, redaction
-policies, detector hooks, and optional OpenTelemetry span/event writers.
+1. [SDK](packages/sdk/src/telemetry-redactor.ts) selects the adapter and
+   creates an operation budget. Direct core calls can skip provider handling.
+2. [Chat and Responses](docs/adapters/openai-compatible-shape.md) and
+   [Messages](docs/adapters/anthropic-messages-shape.md) validate their own
+   shapes. Unknown variants fail closed. For Messages, the opt-in
+   [extended block handler](packages/anthropic-messages/src/extended-blocks.ts)
+   validates supported non-streaming blocks before removing them as units.
+3. [Core](packages/core/src/index.ts) applies field and scope rules, checks
+   detector ranges and produces counts. The caller receives a projection
+   only when all requested redaction steps succeed.
+4. [OpenTelemetry](packages/otel/src/index.ts) maps the report to metadata.
+   A caller can apply validated attributes to an existing span. Neither
+   raw nor redacted content enters the mapper.
 
-It emits sanitized metadata, replacement content when capture is explicitly enabled,
-redaction summaries, and structured failure results. It must not own model routing,
-telemetry storage, provider credentials, customer data storage, or legal compliance
-claims.
+See the [runtime diagrams](diagrams/README.md) and
+[package boundaries](docs/library/package-boundaries.md).
+
+## Execution and ownership
 
 The reusable SDK stores configuration and callbacks. Each invocation owns
 its execution budget. The optional run helper calls the application function
@@ -28,7 +41,7 @@ cleanup, backpressure and the single terminal report. See
 [ADR 0021](docs/adr/0021-incremental-tool-arguments.md) describes the
 optional per-tool parser, active part limits and queued output accounting.
 
-## Shared OpenAI processing in 1.3
+## Shared OpenAI processing
 
 The Chat and Responses adapters own their envelope checks. Both use
 `packages/openai-compatible/src/adapter-common.ts` for operation state,
@@ -42,7 +55,7 @@ children in source order, removes adjacent omissions with one separator
 and splices changed values. A replaced subtree is never edited twice.
 These internal modules add no package exports.
 
-## Structural policy execution in 1.4
+## Structural policy execution
 
 The core builds a path trie for each validated profile with field rules.
 A weak map keyed by immutable rule snapshots lets SDK and adapter passes
@@ -54,7 +67,7 @@ report accumulator after the hidden subtree passes validation.
 `analyzeRedactionPolicy` checks configuration separately using the same
 profile validation. It never participates in the per-value execution path.
 
-## Scoped execution in 1.5
+## Scoped execution
 
 Core profiles retain a frozen base selection and prepare the additions
 for each content scope. A weak cache associates each validated scope
@@ -64,34 +77,7 @@ tool calls can alternate without changing each other's detector sets.
 Profile descriptions expose counts and restrictions only. The SDK
 consults the same frozen description before enabling rolling output.
 
-## Runtime Flow
-
-1. Caller passes an LLM request, response, streamed chunk, or tool-call argument through
-   the redaction wrapper.
-2. The wrapper applies built-in detectors and caller-provided detector hooks.
-3. Matching values are replaced with stable redaction tokens such as
-   `[REDACTED:api_key]` or `[REDACTED:url]`.
-4. The mapper emits OpenTelemetry GenAI metadata with content capture disabled.
-   A separate optional writer validates attributes for a caller-owned span.
-5. The result includes redaction counts, detector reason summaries, and warnings when
-   a payload shape is only partially understood.
-6. If redaction fails, the safe default is to skip content export rather than pass raw
-   prompt, completion, or tool arguments through telemetry.
-
-## Quality Attributes
-
-- Security: content capture is off by default, raw content is never logged by the
-  library, and detector failures fail closed for content export.
-- Maintainability: provider-specific adapters must sit behind a stable core redaction
-  pipeline so new provider shapes do not rewrite detector policy.
-- Compatibility: public exports, replacement-token semantics, and metadata fields must
-  follow semver and migration guidance.
-- Observability: redaction summaries must be useful without leaking the values that
-  triggered them.
-- Honesty: documentation must state that this is not complete DLP and cannot guarantee
-  detection of every sensitive value.
-
-## Stream consumers in 1.6
+## Stream consumers
 
 The SDK normalizes progressive controls in `stream-options.ts` before
 provider iteration. The consumers in `collect-stream.ts` share a part
@@ -100,7 +86,7 @@ start order and checks cumulative budgets before growth. Closing-order
 delivery keeps open payloads and closed keys and pauses at each yield.
 Both consumers leave the provider terminal report unchanged.
 
-## Responses stream validation in 1.7
+## Responses stream validation
 
 The SDK routes Responses to `responses-events.ts`. This parser shares
 plain-data checks with Chat and Anthropic parsers and owns response,
@@ -108,7 +94,7 @@ item and content transitions. Repeated snapshots validate deltas without
 duplicating detector work. Existing buffering, item delivery, report and
 cancellation paths remain shared. See [ADR 0022](docs/adr/0022-responses-streams.md).
 
-## Stream observability in 1.8
+## Stream observability
 
 The SDK keeps optional usage snapshots and diagnostics local to one stream.
 Provider closures release active references. The terminal report carries
@@ -116,7 +102,7 @@ only aggregate measurements. The OTel mapper and span writer share key
 definitions and validate at their own boundaries. The drift runner reads
 official keys from that registry and compares exact upstream revisions.
 
-## Policy evaluation in 1.9
+## Policy evaluation
 
 Core policy documents resolve registered IDs locally and reuse profile
 validation. Evaluation allocates a private audit record on each fresh
@@ -125,3 +111,11 @@ actions. Text processing records selected UTF-16 ranges and reasons.
 Neither path records matching substrings. Ordinary redaction allocates
 no audit record. The repository quality runner composes the public APIs
 and uses the same range scoring as the built-in detector suite.
+
+## Raw text streams
+
+[Buffered redaction](packages/core/src/buffered-stream-redactor.ts) waits
+for close. [Built-in rolling](packages/core/src/rolling-stream-redactor.ts)
+releases proven prefixes. [Window redaction](packages/core/src/window-stream.ts)
+uses a separate fixed-width predicate in Unicode code points. Each has its
+own lifecycle and failure tests. See the [streaming evidence](docs/testing/streaming-risk.md).

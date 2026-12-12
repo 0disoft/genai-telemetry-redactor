@@ -13,8 +13,8 @@ behavior inside production telemetry paths.
 - Safe metadata may report that redaction failed.
 - Errors must identify failure class without echoing raw content.
 - Unsupported provider shapes should be explicit and testable.
-- Streaming content must not be exported until streaming redaction behavior is
-  proven.
+- Test stream boundaries and late errors. Progressive output cannot be
+  recalled. See [streaming risks](../testing/streaming-risk.md).
 
 ## Release Evidence
 

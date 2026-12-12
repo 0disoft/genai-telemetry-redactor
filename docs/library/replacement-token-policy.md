@@ -1,6 +1,6 @@
 # Replacement Token Policy
 
-Status: Product-shaping
+Status: Active
 
 ## Contract
 
@@ -23,9 +23,10 @@ the default replacement policy, the default token falls back to `[REDACTED:custo
 instead of echoing the unsafe reason.
 
 Optional detector tokens use the same category format for `jwt`, `phone`,
-`payment_card` and `ip_address`. Structural decisions use fixed
-`[REDACTED:field]` and `[REDACTED:omitted]` markers independent of the
-text replacement callback. Neither includes keys or paths.
+`payment_card` and `ip_address`. A field rule with `redact` writes `[REDACTED:field]`.
+`mask` writes `[REDACTED:omitted]`. Both bypass the replacement callback.
+With `policyVersion: 1`, `omit` removes the selected property or array
+element entirely. See [structural policies](public-api.md#structural-policies-in-100).
 
 ## Forbidden Defaults
 

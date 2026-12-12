@@ -9,7 +9,7 @@ configuration, examples, and releases.
 
 ## Invariants
 
-- `capture_content` defaults to false.
+- The OTel mapper and writer accept metadata only.
 - Redaction happens before content-bearing telemetry export.
 - Redaction failure fails closed for content export.
 - The package does not claim complete DLP, PII, or compliance coverage.

@@ -1,30 +1,25 @@
-# Semantic Versioning
+# Semantic versioning
 
-Status: Product-shaping
-Repository Type: library
+Treat exports, detector signatures and defaults, warning codes, result
+fields, replacement tokens and telemetry attributes as public contracts.
 
-## Repository Type Contract
+- Optional adapters and additive APIs can ship in a minor release. Stricter
+  detection can be minor when it only extends safe redaction. Show synthetic
+  before and after behavior and explain changes to counts.
+- Removing or renaming public fields or changing adapter contracts requires
+  a major release. Review runtime floor changes explicitly.
+- Document security fixes, deprecations and the effect of mapping revisions
+  in the [migration guide](migration-guide.md). Keep provider fixtures and
+  [consumer examples](../sdk/examples-and-samples.md) aligned.
 
-This repository type owns public API surface, package compatibility, semantic versioning, migration guidance, distribution artifacts, and consumer-facing deprecation policy.
+## Automated migration gate
 
-## Source of Truth
-
-- Product decision: treat redaction output shapes and defaults as public behavior.
-- Technical owner: repository owner
-- Related ADR: docs/adr/0001-initial-architecture-boundaries.md
-
-## Required Decisions
-
-- Public API ownership: exported functions, detector hook signatures, redaction report
-  fields, warning codes, and telemetry mapper outputs.
-- Semantic versioning policy: stricter defaults may be minor when they only redact more
-  categories safely; output removals, renamed fields, or default raw-content capture
-  behavior are major.
-- Runtime and platform compatibility: runtime floor changes are semver-significant.
-- Package artifact and export surface: adding optional provider adapters can be minor;
-  changing core adapter contracts is major.
-- Deprecation and migration policy: security fixes may ship quickly, but migration notes
-  must state behavior changes.
+`pnpm run migration-check` compares the package against
+`scripts/migration-baseline.json`, including exports, API inventory,
+runtime floor, default detectors, tokens, warning codes and the pinned
+GenAI convention commit. The package version and the [compatibility
+baseline](compatibility.md) must match their recorded versions. Include
+a substantive migration section for the release.
 
 ## Review Blockers
 

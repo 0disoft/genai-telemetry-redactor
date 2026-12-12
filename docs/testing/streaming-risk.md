@@ -1,29 +1,12 @@
-# Streaming Risk
+# Streaming risk
 
-Status: Active
+A match may span chunks. Test all split positions, cancellation, truncation,
+limit exhaustion and invalid ordering for each supported delivery mode.
+The [SDK](../sdk/public-api.md#provider-streams) defaults to metadata only.
+The standalone Chat event helper always returns `streaming_content_omitted`.
+Application delivery never enables [span content](../adr/0023-metadata-only-otel.md).
 
-## Contract
-
-Streaming content export is unsafe by default because sensitive values can be
-split across chunk boundaries. OpenAI-compatible streaming telemetry remains
-metadata-only unless a caller explicitly uses a reviewed buffered redaction
-helper.
-
-## Required Evidence Before Content Export
-
-- Rolling buffer policy.
-- Chunk-boundary fixtures where secrets are split across chunks.
-- Maximum buffer and latency behavior.
-- Fail-closed behavior when chunks exceed limits.
-- Warnings that tell callers content was omitted.
-
-## MVP Behavior
-
-- Emit safe stream metadata only.
-- Emit `streaming_content_omitted` or equivalent warning.
-- Do not export raw chunks.
-
-## Explicit Buffered Prototype
+## Buffered text
 
 `createBufferedTextStreamRedactor` is provider-agnostic and final-flush only.
 `push(chunk)` omits content and reports `streaming_content_omitted`; `close()`
@@ -90,8 +73,9 @@ only cases with equivalent publication boundaries. A malformed input can
 otherwise stop incremental processing before another tool completes.
 
 The aggregate SHA-256 digest covers event order, content, part references,
-reports and telemetry excluding durations. It was recorded against the
-1.2.0 tarball. Verify the source in the test suite and the installed package
+reports and telemetry excluding durations. The 1.2.0 digest covers
+1.2.0 through 1.9.0. The 1.10.0 digest changes only the two GenAI
+convention provenance values. Both use 373 cases. Verify source and installed code
 during compatibility checks. Review individual changes before updating
 the digest. Never derive the expected digest from the candidate under test.
 
@@ -118,6 +102,13 @@ provider wait, delayed consumption, independent and atomic peaks and absent
 first output with a controlled clock. A mutated stream attribute must stop
 the entire span write. Default streams retain the reviewed compatibility digest.
 
+## Fixed-width predicates
+
+The [window detector](../adr/0024-window-detectors.md) has a separate
+code-point holdback proof. See `packages/core/test/window-stream.test.ts`
+for every partition of a synthetic Unicode sample, overlapping masks,
+abort, reentry and output limits. Never use it for variable-width detection.
+
 ## Review Blockers
 
 - Streaming chunks are redacted independently without boundary tests.
@@ -127,8 +118,3 @@ the entire span write. Default streams retain the reviewed compatibility digest.
   matches.
 - A provider adapter treats the core whitespace proof as provider stream-shape
   proof.
-
-The [window detector](../adr/0024-window-detectors.md) has a separate
-code-point holdback proof. See `packages/core/test/window-stream.test.ts`
-for every partition of a synthetic Unicode sample, overlapping masks,
-abort, reentry and output limits. Never use it for variable-width detection.
