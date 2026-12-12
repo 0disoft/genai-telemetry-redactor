@@ -1,3 +1,4 @@
+import { addAbortListener } from "node:events";
 import {
   isSafeReason,
   resolveDetectors,
@@ -352,13 +353,11 @@ function createDetectorControl(
   const abortFromParent = () => {
     controller.abort();
   };
-  if (parentSignal) {
-    if (parentSignal.aborted) {
-      controller.abort();
-    } else {
-      parentSignal.addEventListener("abort", abortFromParent, { once: true });
-    }
-  }
+  const subscription =
+    parentSignal && !parentSignal.aborted
+      ? addAbortListener(parentSignal, abortFromParent)
+      : undefined;
+  if (parentSignal?.aborted) controller.abort();
 
   const normalizedTimeoutMs =
     timeoutMs === undefined ? undefined : Math.max(0, timeoutMs);
@@ -401,7 +400,7 @@ function createDetectorControl(
     dispose() {
       cancelDetectorTimer?.();
       cancelTotalTimer?.();
-      parentSignal?.removeEventListener("abort", abortFromParent);
+      subscription?.[Symbol.dispose]();
     },
     failureCode() {
       if (
