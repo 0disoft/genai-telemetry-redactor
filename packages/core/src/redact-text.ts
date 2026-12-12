@@ -302,7 +302,7 @@ async function redactTextInternal(
 type DetectorControl = {
   signal: AbortSignal;
   deadlineEpochMs?: number;
-  timeoutMs?: number;
+  checkDeadline(): void;
   dispose(): void;
   failureCode():
     "detector_timeout" | "max_total_duration_exceeded" | "redaction_aborted";
@@ -386,6 +386,15 @@ function createDetectorControl(
 
   const control: DetectorControl = {
     signal: controller.signal,
+    checkDeadline() {
+      // Microtasks can finish before an overdue timer gets a turn.
+      if (controller.signal.aborted || effectiveDeadlineEpochMs === undefined)
+        return;
+      if (Date.now() < effectiveDeadlineEpochMs) return;
+      totalTimedOut = effectiveDeadlineEpochMs === totalDeadlineEpochMs;
+      detectorTimedOut = !totalTimedOut;
+      controller.abort();
+    },
     dispose() {
       cancelDetectorTimer?.();
       cancelTotalTimer?.();
@@ -413,10 +422,6 @@ function createDetectorControl(
     detectorDeadlineEpochMs,
     totalDeadlineEpochMs,
   );
-
-  if (normalizedTimeoutMs !== undefined) {
-    control.timeoutMs = normalizedTimeoutMs;
-  }
 
   if (effectiveDeadlineEpochMs !== undefined) {
     control.deadlineEpochMs = effectiveDeadlineEpochMs;
@@ -465,6 +470,7 @@ async function runDetector(
       );
     });
     const output = await Promise.race([abortPromise, detectPromise]);
+    control.checkDeadline();
     if (control.signal.aborted) {
       throw new DetectorRunError(control.failureCode());
     }

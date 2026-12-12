@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { redactText } from "../src/index.js";
 
 it("observes cancellation even if detector setup throws synchronously", async () => {
@@ -23,3 +23,39 @@ it("observes cancellation even if detector setup throws synchronously", async ()
   });
   await new Promise<void>((resolve) => setImmediate(resolve));
 });
+
+it.each([
+  [5, 20, "detector_timeout"],
+  [20, 5, "max_total_duration_exceeded"],
+] as const)(
+  "enforces the earlier deadline (%i, %i) before timers run",
+  async (maxDetectorDurationMs, maxTotalDurationMs, code) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(100);
+    const cancelled = vi.fn();
+    try {
+      const result = await redactText("sample", {
+        builtInDetectors: false,
+        limits: { maxDetectorDurationMs, maxTotalDurationMs },
+        detectors: [
+          {
+            id: "late",
+            reasons: ["email"],
+            async detect(_input, { signal }) {
+              signal.addEventListener("abort", cancelled, { once: true });
+              await Promise.resolve();
+              clock.mockReturnValue(125);
+              return [];
+            },
+          },
+        ],
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code, detectorId: "late" },
+      });
+      expect(cancelled).toHaveBeenCalledOnce();
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);
