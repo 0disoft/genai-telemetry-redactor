@@ -10,6 +10,9 @@ customer identifiers.
 
 ## Mapping Rules
 
+[ADR 0023](../adr/0023-metadata-only-otel.md) excludes content capture even
+for successful redacted results. SDK content delivery is a separate operation.
+
 - Treat the upstream OpenTelemetry GenAI semantic conventions as Development until
   the upstream project marks them stable.
 - Pin the default mapping provenance to an audited upstream commit. Do not label

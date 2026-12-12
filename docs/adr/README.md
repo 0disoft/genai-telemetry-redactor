@@ -32,6 +32,7 @@ LLM prompt, completion, and tool argument content before telemetry export.
 - 0021: [Incremental tool arguments](0021-incremental-tool-arguments.md).
 - 0022: [Responses streams](0022-responses-streams.md).
 - 0020: [Independent provider parts](0020-independent-provider-parts.md).
+- 0023: [Metadata-only OpenTelemetry](0023-metadata-only-otel.md).
 - 0000: Template for future decisions.
 
 ## Source of Truth
