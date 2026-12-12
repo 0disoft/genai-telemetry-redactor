@@ -64,7 +64,7 @@ corpus.
 
 `createRedactionProfile(config)` snapshots built-in selection, custom detector
 references, limits, and replacement policy for reuse across core redaction
-operations. Profile creation rejects an empty effective detector set, duplicate
+operations. Profile creation rejects an empty policy, duplicate
 detector IDs, invalid limits, and a `maxDetectors` value below the configured
 detector count with `invalid_redaction_profile`.
 
@@ -101,3 +101,37 @@ setup wins over a detector success value.
 - A profile-backed operation silently accepts a per-call policy override.
 - Profile documentation claims that detector priority makes partial overlaps
   safe.
+
+
+## Optional detectors and scope
+
+Select optional names explicitly. `jwt` recognizes a compact three-part
+base64url-like shape starting with `eyJ` without decoding or verifying it.
+`phone` recognizes a plus sign and 8–15 contiguous digits starting with
+a nonzero digit. `payment_card` matches 13–19 digits with optional single
+spaces or hyphens, checks Luhn and rejects repeated single digits.
+`ip_address` accepts dotted decimal IPv4 with no octet padding. Local
+phone formats, IPv6, and nonstandard encodings are outside this coverage.
+These are heuristics. All four require whole text or final flush.
+The streaming grammar remains limited to the original four categories.
+
+Custom detector contexts may include a semantic `scope` for content strings.
+Object key checks, standalone text and generic JSON have no inferred scope.
+The context never carries structural paths. A wholly suppressed value does
+not reach a custom detector.
+
+## Per-scope additions in 1.5
+
+An explicit `additionalBuiltIns` list extends the base plan for a single
+redact scope. The profile freezes names and prepares the combined plan
+once. The library uses built-in instance identity for deduplication and
+rolling eligibility. Global custom detectors remain active on every
+unsuppressed scope. A matching key fails closed with `unsafe_object_key`
+when the scope adds a detector. Custom detector contexts for keys still
+omit scope. Unscoped generic JSON and standalone text use the base plan.
+
+With `builtInDetectors:false`, a scope-only profile protects only the
+specified boundaries. Other scopes can have no detectors. Inspect
+`scopeDetectorCounts` before use. The profile checks `maxDetectors`
+against each combined plan. All calls in the same operation share
+`maxDetectorRuns`, detection counts and deadlines.

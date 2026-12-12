@@ -448,7 +448,9 @@ describe("redactJsonLike", () => {
     }
 
     expect(result.error.code).toBe("max_total_detections_exceeded");
-    expect(result.report.totalRedactions).toBe(2);
+    // Reject the second candidate before invoking its replacement.
+    expect(result.report.totalRedactions).toBe(1);
+    expect(result.report.countsByReason).toEqual({ email: 1 });
     expect(JSON.stringify(result)).not.toContain("user@example.invalid");
     expect(JSON.stringify(result)).not.toContain("admin@example.invalid");
   });

@@ -497,3 +497,58 @@ describe("withRedactedTelemetry", () => {
     }
   });
 });
+
+describe("SDK isolation", () => {
+  it.each([true, false])(
+    "isolates nested callback data on success=%s",
+    async (success) => {
+      const result = await withRedactedTelemetry({
+        adapter: "openai-compatible",
+        request: { prompt: "a@example.invalid" },
+        ...(success ? {} : { response: {} }),
+        reportContext: { operationId: "original" },
+        async onReport(report, telemetry, context) {
+          await Promise.resolve();
+          report.countsByReason.email = 999;
+          report.warnings.push({ code: "detector_failed" });
+          if (report.warnings[0]) report.warnings[0].code = "detector_failed";
+          if (report.timings) report.timings.detectorRuns = 999;
+          telemetry.attributes.extra = true;
+          context.operationId = "changed";
+          context.droppedContextKeys.push("extra");
+        },
+      });
+      expect(result.ok).toBe(success);
+      expect(result.report.countsByReason.email).toBe(1);
+      expect(result.report.timings?.detectorRuns).toBe(4);
+      expect(result.warnings.some((w) => w.code === "detector_failed")).toBe(
+        false,
+      );
+      expect(result.telemetry.attributes).not.toHaveProperty("extra");
+      expect(result.reportContext).toEqual({
+        operationId: "original",
+        droppedContextKeys: [],
+      });
+    },
+  );
+  it.each(["reportContext", "request", "response", "telemetry", "onReport"])(
+    "contains a throwing %s getter",
+    async (key) => {
+      const options = {
+        adapter: "openai-compatible" as const,
+        request: { prompt: "sample" },
+      };
+      const get = vi.fn(() => {
+        throw Error("unexpected detail");
+      });
+      Object.defineProperty(options, key, { get });
+      const result = await withRedactedTelemetry(options);
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "invalid_redaction_options" },
+      });
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(result)).not.toContain("unexpected detail");
+    },
+  );
+});

@@ -47,7 +47,7 @@ customer identifiers.
   labels such as `openai-compatible` are not provider names; callers should use
   the upstream well-known provider value when one applies.
 - OpenTelemetry GenAI does not define `gen_ai.usage.total_tokens` in the pinned
-  snapshot. The optional caller-provided total is emitted as the library extension
+  snapshot. An explicitly supplied or extracted total is emitted as the library extension
   `genai_redactor.usage.total_tokens`.
 - The mapper uses `genai_redactor.*` attributes for redaction status, redaction
   counts, warning codes, content-capture disabled state, mapper semconv source,
@@ -67,11 +67,27 @@ customer identifiers.
   reference scenarios. None changed semantic-convention definitions or the six
   official attributes emitted by this mapper, so the mapped attribute inventory
   remains unchanged.
-- The package emits metadata objects only. It does not write spans or events, so
+- The pure mapper emits metadata objects only. It does not write spans or events, so
   upstream Span Event API migration is outside this mapper's ownership boundary.
 - If report or metadata option inspection throws, the mapper returns a minimal
   metadata-only failure with content capture disabled and records `mapperInput`
   as dropped. Original exception text and caller input are not propagated.
+
+## Optional span writer
+
+`applyRedactionMetadata(span, metadata)` accepts a structural
+`RedactionMetadataSpan` with synchronous `setAttributes`. It validates the
+entire attribute map and copies warning codes before writing. Unknown
+keys, invalid values, accessors or missing disabled capture return false
+without a write. A synchronous writer exception also returns false.
+The helper cannot undo changes already made by a writer. True indicates
+that the call returned normally, without guaranteeing storage or export.
+The writer never starts or ends spans, forwards dropped key names, records
+exceptions or emits events. No OpenTelemetry package is required.
+
+The [SDK](../sdk/public-api.md#reusable-redactors) can supply selected model
+and usage candidates after successful redaction. The mapper still receives
+only report and metadata candidates. The pinned convention is unchanged.
 
 ## Review Blockers
 
@@ -79,3 +95,29 @@ customer identifiers.
 - Mapping changes lack version notes.
 - Redaction reports include original values, reversible encodings, or sensitive
   field paths by default.
+
+## Structural policy boundaries
+
+Only fixed categories may contribute per-reason attributes. New categories
+are field, omitted, jwt, phone, payment_card and ip_address. Custom reasons
+remain aggregated under custom. The mapper never receives rule configuration
+or paths as metadata attributes.
+
+## Stream observability in 1.8
+
+`packages/otel/src/attributes.ts` defines candidate sources, emitted keys and
+validation rules for the mapper and span writer. Revalidate the full detached
+attribute set before calling setAttributes. The [SDK measurements](../sdk/public-api.md#stream-observability-in-18)
+map to the following optional genai_redactor.stream suffixes.
+
+- Nonnegative safe integers cover peak_active_parts, peak_retained_length,
+  peak_pending_output_length and completed_parts.
+- Nonnegative finite durations cover first_output_ready_ms, provider_wait_ms
+  and tool_processing_ms.
+
+The advisory drift job compares the six mapped gen_ai keys in the pinned
+and candidate model/gen-ai/registry.yaml definition/2 files. It reports
+changed, unchanged or missing for each source block. Editorial and example
+changes count as changes. The comparison cannot establish compatibility.
+Unsupported layouts fail the check. Review the linked upstream comparison
+before any change to the default convention.

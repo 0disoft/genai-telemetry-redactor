@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSemconvDriftResult,
+  compareMappedAttributes,
   extractLatestCommit,
   fetchLatestSemconvCommit,
 } from "./check-otel-genai-semconv-drift.js";
@@ -59,4 +60,38 @@ describe("OpenTelemetry GenAI semconv drift check", () => {
 
     await expect(fetchLatestSemconvCommit(fetchImpl)).resolves.toBe(LATEST);
   });
+});
+
+it("reports only mapped registry blocks and rejects unsupported formats", () => {
+  const keys = [
+    "operation.name",
+    "provider.name",
+    "request.model",
+    "response.model",
+    "usage.input_tokens",
+    "usage.output_tokens",
+  ];
+  const source =
+    "file_format: definition/2\nattributes:\n" +
+    keys.map((k) => "  - key: gen_ai." + k + "\n    type: string\n").join("");
+  const candidate = source
+    .replace("type: string", "type: int")
+    .replace("gen_ai.provider.name", "gen_ai.other");
+  expect(
+    compareMappedAttributes(source, candidate).map((r) => r.status),
+  ).toEqual([
+    "changed",
+    "missing",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+  ]);
+  expect(() => compareMappedAttributes(source, "bad")).toThrow();
+  expect(() =>
+    compareMappedAttributes(
+      source,
+      source + "  - key: gen_ai.operation.name\n",
+    ),
+  ).toThrow();
 });

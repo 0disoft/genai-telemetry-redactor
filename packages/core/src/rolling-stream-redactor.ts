@@ -1,24 +1,27 @@
+import { DEFAULT_BUILT_INS } from "./built-in-detectors.js";
 import { resolveDetectors } from "./detector-policy.js";
-import { createEmptyReport, createFailure } from "./report.js";
+import { createFailure } from "./report.js";
 import { resolveRedactionOperationOptions } from "./redaction-profile.js";
-import { redactText } from "./redact-text.js";
+import { redactTextWithBudget } from "./redact-text.js";
 import type {
-  BuiltInDetectorName,
   RedactionOptions,
   RedactionResult,
   RedactionWarning,
   SafeRedactionError,
 } from "./types.js";
+import {
+  ExecutionBudget,
+  DEFAULT_MAX_STREAM_BUFFER_LENGTH,
+} from "./execution-budget.js";
 
-const DEFAULT_MAX_STREAM_BUFFER_LENGTH = 65_536;
 const TRAILING_BEARER_CONTEXT = /(^|[^A-Za-z0-9_])(?:Bearer|Token|Basic)$/i;
 const WHITESPACE = /\s/u;
 
 export type BuiltInRollingTextStreamOptions = Omit<
   RedactionOptions,
-  "builtInDetectors" | "detectors"
+  "builtInDetectors" | "detectors" | "scopes" | "fieldRules"
 > & {
-  builtInDetectors?: readonly BuiltInDetectorName[];
+  builtInDetectors?: readonly (typeof DEFAULT_BUILT_INS)[number][];
   detectors?: never;
 };
 
@@ -33,13 +36,6 @@ export type RollingTextStreamRedactor = {
   close(): Promise<RedactionResult<RollingTextStreamChunk>>;
 };
 
-type BudgetState = {
-  totalStringCodeUnits: number;
-  totalRedactions: number;
-  detectorRuns: number;
-  redactionDurationMs: number;
-};
-
 export function createBuiltInRollingTextStreamRedactor(
   inputOptions: BuiltInRollingTextStreamOptions = {},
 ): RollingTextStreamRedactor {
@@ -51,31 +47,45 @@ export function createBuiltInRollingTextStreamRedactor(
   const options = optionsResult.value;
   if (
     options.detectors !== undefined ||
+    options.scopes !== undefined ||
+    options.fieldRules !== undefined ||
     options.builtInDetectors === false ||
-    options.builtInDetectors?.length === 0
+    options.builtInDetectors?.length === 0 ||
+    options.builtInDetectors?.some(
+      (name) => !DEFAULT_BUILT_INS.some((allowed) => allowed === name),
+    )
   ) {
     return failedRollingStreamRedactor({
       code: "invalid_redaction_options",
       message:
-        "Rolling stream redaction requires at least one built-in detector and does not accept custom detectors or profiles.",
+        "Rolling streams accept only the four reviewed default detectors without structural policies.",
     });
   }
 
-  const detectorsResult = resolveDetectors(options);
+  return createRollingStreamWithBudget(
+    options,
+    new ExecutionBudget(options, "rolling"),
+  );
+}
+
+// The SDK uses only profile-verified Chat output. Retain the original base
+// detector plan for other parts sharing the same execution budget.
+export function createRollingStreamWithBudget(
+  options: RedactionOptions,
+  budget: ExecutionBudget,
+  scope?: "output",
+): RollingTextStreamRedactor {
+  const detectorsResult = (budget.detectorPlan ??= resolveDetectors(options));
   if (!detectorsResult.ok) {
     return failedRollingStreamRedactor(detectorsResult.error);
   }
-  const detectorCount = detectorsResult.value.length;
+
   const maxStreamBufferLength = Math.max(
     0,
     options.limits?.maxStreamBufferLength ?? DEFAULT_MAX_STREAM_BUFFER_LENGTH,
   );
-  const budgets: BudgetState = {
-    totalStringCodeUnits: 0,
-    totalRedactions: 0,
-    detectorRuns: 0,
-    redactionDurationMs: 0,
-  };
+
+  let redactionDurationMs = 0;
   // Keep the already scanned scheme chain (including its trailing whitespace)
   // separate from the unfinished word that the next chunk can still change.
   let schemeChain = "";
@@ -112,18 +122,27 @@ export function createBuiltInRollingTextStreamRedactor(
       return retainedChunk(schemeChain.length + buffer.length);
     }
 
-    const budgetFailure = checkBudgetBeforeDetectorRun(
-      options,
-      budgets,
-      detectorCount,
-    );
-    if (budgetFailure) {
-      return failTerminal(budgetFailure.code, budgetFailure.message);
+    const duration = options.limits?.maxTotalDurationMs;
+    if (duration !== undefined && redactionDurationMs >= duration) {
+      return failTerminal(
+        "max_total_duration_exceeded",
+        "Rolling stream redaction exceeded the configured total duration.",
+      );
     }
-
-    const result = await redactText(
+    const result = await redactTextWithBudget(
       prefix,
-      optionsForRemainingBudgets(options, budgets),
+      duration === undefined
+        ? options
+        : {
+            ...options,
+            limits: {
+              ...options.limits,
+              maxTotalDurationMs: duration - redactionDurationMs,
+            },
+          },
+      budget,
+      undefined,
+      scope,
     );
     if (generation !== operationGeneration || failed) {
       return failed ?? rejectConcurrentOperation();
@@ -135,9 +154,7 @@ export function createBuiltInRollingTextStreamRedactor(
       return result;
     }
 
-    budgets.totalRedactions += result.report.totalRedactions;
-    budgets.detectorRuns += result.report.timings?.detectorRuns ?? 0;
-    budgets.redactionDurationMs += result.report.timings?.durationMs ?? 0;
+    redactionDurationMs += result.report.timings?.durationMs ?? 0;
     return {
       ...result,
       value: {
@@ -180,12 +197,8 @@ export function createBuiltInRollingTextStreamRedactor(
           );
         }
 
-        budgets.totalStringCodeUnits += chunk.length;
-        const maxTotalStringLength = options.limits?.maxTotalStringLength;
-        if (
-          maxTotalStringLength !== undefined &&
-          budgets.totalStringCodeUnits > maxTotalStringLength
-        ) {
+        budget.stringLength += chunk.length;
+        if (budget.stringLength > budget.maxTotalStringLength) {
           return failTerminal(
             "max_total_string_length_exceeded",
             "Rolling stream redaction exceeded the configured total string length.",
@@ -204,7 +217,10 @@ export function createBuiltInRollingTextStreamRedactor(
 
         if (!chunkHasWhitespace) {
           buffer += chunk;
-          return await redactPrefix("", false, operationGeneration);
+          // Keep the operation in flight until the next microtask even when
+          // no prefix can be released. Concurrent misuse invalidates both calls.
+          await Promise.resolve();
+          return failed ?? retainedChunk(schemeChain.length + buffer.length);
         }
         const candidate = buffer + chunk;
         // Leading whitespace extends the previous separator. If every new
@@ -294,57 +310,6 @@ function safeFlushBoundary(buffer: string, boundary: number): number {
   return boundary;
 }
 
-function checkBudgetBeforeDetectorRun(
-  options: RedactionOptions,
-  budgets: BudgetState,
-  detectorCount: number,
-): SafeRedactionError | undefined {
-  const maxDetectorRuns = options.limits?.maxDetectorRuns;
-  if (
-    maxDetectorRuns !== undefined &&
-    budgets.detectorRuns + detectorCount > maxDetectorRuns
-  ) {
-    return {
-      code: "max_detector_runs_exceeded",
-      message:
-        "Rolling stream redaction exceeded the configured detector execution limit.",
-    };
-  }
-
-  const maxTotalDurationMs = options.limits?.maxTotalDurationMs;
-  if (
-    maxTotalDurationMs !== undefined &&
-    budgets.redactionDurationMs >= maxTotalDurationMs
-  ) {
-    return {
-      code: "max_total_duration_exceeded",
-      message:
-        "Rolling stream redaction exceeded the configured total duration.",
-    };
-  }
-  return undefined;
-}
-
-function optionsForRemainingBudgets(
-  options: RedactionOptions,
-  budgets: BudgetState,
-): RedactionOptions {
-  const limits = { ...options.limits };
-  if (limits.maxTotalDetections !== undefined) {
-    limits.maxTotalDetections = Math.max(
-      0,
-      limits.maxTotalDetections - budgets.totalRedactions,
-    );
-  }
-  if (limits.maxTotalDurationMs !== undefined) {
-    limits.maxTotalDurationMs = Math.max(
-      0,
-      limits.maxTotalDurationMs - budgets.redactionDurationMs,
-    );
-  }
-  return { ...options, limits };
-}
-
 function failedRollingStreamRedactor(
   error: SafeRedactionError,
 ): RollingTextStreamRedactor {
@@ -370,7 +335,12 @@ function retainedChunk(
       final: false,
       retainedCodeUnits,
     },
-    report: createEmptyReport(),
+    report: {
+      status: "unchanged",
+      totalRedactions: 0,
+      countsByReason: {},
+      warnings: [],
+    },
     warnings: [],
   };
 }

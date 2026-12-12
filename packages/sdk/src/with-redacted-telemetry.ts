@@ -1,3 +1,5 @@
+import { extractMetadata, metadataOptions } from "./metadata.js";
+import { ExecutionBudget } from "../../core/src/execution-budget.js";
 import type {
   RedactionOptions,
   RedactionReport,
@@ -10,13 +12,17 @@ import { mergeReports } from "../../core/src/report.js";
 import { resolveRedactionOperationOptions } from "../../core/src/redaction-profile.js";
 import { isSafeTelemetryLabel } from "../../core/src/safe-label.js";
 import {
-  redactAnthropicMessagesRequest,
-  redactAnthropicMessagesResponse,
-} from "../../anthropic-messages/src/index.js";
+  redactAnthropicMessagesRequestWithBudget,
+  redactAnthropicMessagesResponseWithBudget,
+} from "../../anthropic-messages/src/anthropic-messages.js";
 import {
-  redactOpenAICompatibleRequest,
-  redactOpenAICompatibleResponse,
-} from "../../openai-compatible/src/index.js";
+  redactOpenAICompatibleRequestWithBudget,
+  redactOpenAICompatibleResponseWithBudget,
+} from "../../openai-compatible/src/openai-compatible.js";
+import {
+  redactOpenAIResponsesRequestWithBudget,
+  redactOpenAIResponsesResponseWithBudget,
+} from "../../openai-compatible/src/responses.js";
 import { mapRedactionReportToGenAIMetadata } from "../../otel/src/index.js";
 import type {
   RedactedTelemetryReportContext,
@@ -28,6 +34,7 @@ import type {
 type AdapterRedactor = (
   input: unknown,
   options: RedactionOptions & { redactToolNames: boolean },
+  budget: ExecutionBudget,
 ) => Promise<RedactionResult<unknown>>;
 
 const REPORT_CONTEXT_KEYS = [
@@ -35,21 +42,6 @@ const REPORT_CONTEXT_KEYS = [
   "attemptId",
   "idempotencyKey",
 ] as const;
-const DEFAULT_MAX_TOTAL_DETECTIONS = 10_000;
-const DEFAULT_MAX_DETECTOR_RUNS = 50_000;
-const DEFAULT_MAX_TOTAL_NODES = 10_000;
-const DEFAULT_MAX_TOTAL_STRING_LENGTH = 1_000_000;
-
-type SdkRedactionBudget = {
-  maxTotalDetections: number;
-  maxDetectorRuns: number;
-  maxTotalNodes: number;
-  maxTotalStringLength: number;
-  totalDetections: number;
-  detectorRuns: number;
-  totalNodes: number;
-  totalStringLength: number;
-};
 
 export async function withRedactedTelemetry(
   options: WithRedactedTelemetryOptions,
@@ -62,7 +54,8 @@ export async function withRedactedTelemetry(
       );
     }
 
-    switch (options.adapter) {
+    const adapter = options.adapter;
+    switch (adapter) {
       case "anthropic-messages":
         if (options.openAICompatible !== undefined) {
           return sdkFailure(
@@ -71,13 +64,14 @@ export async function withRedactedTelemetry(
             options,
           );
         }
-        return withAdapterRedactedTelemetry(
+        return await withAdapterRedactedTelemetry(
           options,
-          redactAnthropicMessagesRequest,
-          redactAnthropicMessagesResponse,
+          redactAnthropicMessagesRequestWithBudget,
+          redactAnthropicMessagesResponseWithBudget,
           readToolNamePolicy(options.anthropicMessages),
         );
-      case "openai-compatible":
+      case "openai-responses":
+      case "openai-compatible": {
         if (options.anthropicMessages !== undefined) {
           return sdkFailure(
             "invalid_redaction_options",
@@ -85,12 +79,18 @@ export async function withRedactedTelemetry(
             options,
           );
         }
-        return withAdapterRedactedTelemetry(
+        const responses = adapter === "openai-responses";
+        return await withAdapterRedactedTelemetry(
           options,
-          redactOpenAICompatibleRequest,
-          redactOpenAICompatibleResponse,
+          responses
+            ? redactOpenAIResponsesRequestWithBudget
+            : redactOpenAICompatibleRequestWithBudget,
+          responses
+            ? redactOpenAIResponsesResponseWithBudget
+            : redactOpenAICompatibleResponseWithBudget,
           readToolNamePolicy(options.openAICompatible),
         );
+      }
       default:
         return sdkFailure(
           "unsupported_provider_shape",
@@ -121,7 +121,6 @@ async function withAdapterRedactedTelemetry(
   redactResponse: AdapterRedactor,
   redactToolNames: boolean,
 ): Promise<WithRedactedTelemetryResult> {
-  const reportContext = sanitizeReportContext(options.reportContext);
   const redactionResult = resolveRedactionOperationOptions(
     options.redaction ?? {},
   );
@@ -132,51 +131,33 @@ async function withAdapterRedactedTelemetry(
       options,
     );
   }
+  const reportContext = sanitizeReportContext(options.reportContext);
   const redaction = redactionResult.value;
-  const totalDeadlineEpochMs = totalDeadlineFromOptions(redaction);
-  const budget: SdkRedactionBudget = {
-    maxTotalDetections:
-      redaction.limits?.maxTotalDetections ?? DEFAULT_MAX_TOTAL_DETECTIONS,
-    maxDetectorRuns:
-      redaction.limits?.maxDetectorRuns ?? DEFAULT_MAX_DETECTOR_RUNS,
-    maxTotalNodes: redaction.limits?.maxTotalNodes ?? DEFAULT_MAX_TOTAL_NODES,
-    maxTotalStringLength:
-      redaction.limits?.maxTotalStringLength ?? DEFAULT_MAX_TOTAL_STRING_LENGTH,
-    totalDetections: 0,
-    detectorRuns: 0,
-    totalNodes: 0,
-    totalStringLength: 0,
-  };
+  const budget = new ExecutionBudget(redaction);
+  const adapterOptions = { ...redaction, redactToolNames };
   const reports: RedactionReport[] = [];
 
-  const request = await redactRequest(
-    options.request,
-    adapterOptionsForCurrentBudget(
-      redaction,
-      totalDeadlineEpochMs,
-      budget,
-      redactToolNames,
-    ),
-  );
+  const request = await redactRequest(options.request, adapterOptions, budget);
   if (!request.ok) {
-    return await failureFromRedaction(request, options, reports);
+    return await failureFromRedaction(request, options, reports, reportContext);
   }
   reports.push(request.report);
-  recordSdkBudget(budget, request.report);
 
   let redactedResponse: unknown;
-  if ("response" in options) {
+  const hasResponse = "response" in options;
+  if (hasResponse) {
     const response = await redactResponse(
       options.response,
-      adapterOptionsForCurrentBudget(
-        redaction,
-        totalDeadlineEpochMs,
-        budget,
-        redactToolNames,
-      ),
+      adapterOptions,
+      budget,
     );
     if (!response.ok) {
-      return await failureFromRedaction(response, options, reports);
+      return await failureFromRedaction(
+        response,
+        options,
+        reports,
+        reportContext,
+      );
     }
 
     reports.push(response.report);
@@ -184,19 +165,19 @@ async function withAdapterRedactedTelemetry(
   }
 
   const report = mergeReports(reports);
-  let telemetry = mapRedactionReportToGenAIMetadata(report, options.telemetry);
-  const finalReport = await invokeReportCallback(
+  const candidates =
+    options.extractMetadata === true
+      ? metadataOptions(
+          extractMetadata(options.adapter, request.value, redactedResponse),
+          options.telemetry,
+        )
+      : options.telemetry;
+  const { telemetry, finalReport } = await finalizeReport(
     options,
     report,
-    telemetry,
     reportContext,
+    candidates,
   );
-  if (finalReport !== report) {
-    telemetry = mapRedactionReportToGenAIMetadata(
-      finalReport,
-      options.telemetry,
-    );
-  }
 
   const value: WithRedactedTelemetryValue = {
     redactedRequest: request.value,
@@ -206,7 +187,7 @@ async function withAdapterRedactedTelemetry(
     warnings: finalReport.warnings,
   };
 
-  if ("response" in options) {
+  if (hasResponse) {
     value.redactedResponse = redactedResponse;
   }
 
@@ -220,73 +201,18 @@ async function withAdapterRedactedTelemetry(
   };
 }
 
-function totalDeadlineFromOptions(options: RedactionOptions) {
-  const maxTotalDurationMs = options.limits?.maxTotalDurationMs;
-  return maxTotalDurationMs === undefined
-    ? undefined
-    : Date.now() + Math.max(0, maxTotalDurationMs);
-}
-
-function adapterOptionsForCurrentBudget(
-  redaction: RedactionOptions,
-  totalDeadlineEpochMs: number | undefined,
-  budget: SdkRedactionBudget,
-  redactToolNames: boolean,
-) {
-  return {
-    ...redaction,
-    limits: {
-      ...redaction.limits,
-      maxTotalDetections: Math.max(
-        0,
-        budget.maxTotalDetections - budget.totalDetections,
-      ),
-      maxDetectorRuns: Math.max(
-        0,
-        budget.maxDetectorRuns - budget.detectorRuns,
-      ),
-      maxTotalNodes: Math.max(0, budget.maxTotalNodes - budget.totalNodes),
-      maxTotalStringLength: Math.max(
-        0,
-        budget.maxTotalStringLength - budget.totalStringLength,
-      ),
-      ...(totalDeadlineEpochMs === undefined
-        ? {}
-        : {
-            maxTotalDurationMs: Math.max(0, totalDeadlineEpochMs - Date.now()),
-          }),
-    },
-    redactToolNames,
-  };
-}
-
-function recordSdkBudget(budget: SdkRedactionBudget, report: RedactionReport) {
-  budget.totalDetections += report.totalRedactions;
-  budget.detectorRuns += report.timings?.detectorRuns ?? 0;
-  budget.totalNodes += report.timings?.nodesVisited ?? 0;
-  budget.totalStringLength += report.timings?.stringCodeUnits ?? 0;
-}
-
 async function failureFromRedaction<T>(
   result: Extract<RedactionResult<T>, { ok: false }>,
   options: WithRedactedTelemetryOptions,
   priorReports: readonly RedactionReport[],
+  reportContext: RedactedTelemetryReportContext,
 ): Promise<WithRedactedTelemetryResult> {
-  const reportContext = sanitizeReportContext(options.reportContext);
   const report = mergeReports([...priorReports, result.report]);
-  let telemetry = mapRedactionReportToGenAIMetadata(report, options.telemetry);
-  const finalReport = await invokeReportCallback(
+  const { telemetry, finalReport } = await finalizeReport(
     options,
     report,
-    telemetry,
     reportContext,
   );
-  if (finalReport !== report) {
-    telemetry = mapRedactionReportToGenAIMetadata(
-      finalReport,
-      options.telemetry,
-    );
-  }
 
   return {
     ok: false,
@@ -298,22 +224,30 @@ async function failureFromRedaction<T>(
   };
 }
 
-async function invokeReportCallback(
-  options: WithRedactedTelemetryOptions,
+export async function finalizeReport(
+  options: Pick<WithRedactedTelemetryOptions, "telemetry" | "onReport">,
   report: RedactionReport,
-  telemetry: ReturnType<typeof mapRedactionReportToGenAIMetadata>,
   context: RedactedTelemetryReportContext,
-): Promise<RedactionReport> {
-  if (!options.onReport) {
-    return report;
+  metadataOptions = options.telemetry,
+) {
+  const telemetry = mapRedactionReportToGenAIMetadata(report, metadataOptions);
+  const callback = options.onReport;
+  if (callback) {
+    try {
+      const snapshot = structuredClone({ report, telemetry, context });
+      await callback(snapshot.report, snapshot.telemetry, snapshot.context);
+    } catch {
+      const finalReport = appendReportWarning(report, "report_callback_failed");
+      return {
+        finalReport,
+        telemetry: mapRedactionReportToGenAIMetadata(
+          finalReport,
+          metadataOptions,
+        ),
+      };
+    }
   }
-
-  try {
-    await options.onReport(report, telemetry, context);
-    return report;
-  } catch {
-    return appendReportWarning(report, "report_callback_failed");
-  }
+  return { finalReport: report, telemetry };
 }
 
 function appendReportWarning(
@@ -326,7 +260,7 @@ function appendReportWarning(
   };
 }
 
-function sanitizeReportContext(
+export function sanitizeReportContext(
   input: WithRedactedTelemetryOptions["reportContext"],
 ): RedactedTelemetryReportContext {
   const context: RedactedTelemetryReportContext = {
@@ -366,9 +300,10 @@ function sdkFailure(
     countsByReason: {},
     warnings,
   };
+  const metadataOptions = options?.telemetry;
   const telemetry = mapRedactionReportToGenAIMetadata(
     report,
-    isRecord(options?.telemetry) ? options.telemetry : undefined,
+    isRecord(metadataOptions) ? metadataOptions : undefined,
   );
   const reportContext = sanitizeReportContext(options?.reportContext);
 

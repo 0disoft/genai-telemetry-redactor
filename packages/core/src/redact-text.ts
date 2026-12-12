@@ -2,9 +2,11 @@ import {
   createDetectorControl,
   type DetectorControl,
 } from "./detector-control.js";
+import { builtInMatcher } from "./built-in-detectors.js";
 import {
   isSafeReason,
   resolveDetectors,
+  scopedDetectors,
   safeReplacementReason,
   safeWarningReasonFields,
 } from "./detector-policy.js";
@@ -12,8 +14,14 @@ import {
   resolveRedactionOperationOptions,
   type RedactionOperationOptions,
 } from "./redaction-profile.js";
-import { createFailure, createRedactionReport } from "./report.js";
+import {
+  createFailure,
+  createEmptyReport,
+  createRedactionReport,
+  type StepResult,
+} from "./report.js";
 import type {
+  ContentScope,
   Detection,
   Detector,
   RedactionOptions,
@@ -21,8 +29,11 @@ import type {
   RedactionWarning,
   ReplacementTokenPolicy,
 } from "./types.js";
-
-const DEFAULT_MAX_STRING_LENGTH = 128_000;
+import {
+  DEFAULT_MAX_STRING_LENGTH,
+  deadlineFromOptions,
+  type ExecutionBudget,
+} from "./execution-budget.js";
 
 export const defaultReplacementToken: ReplacementTokenPolicy = (reason) =>
   `[REDACTED:${safeReplacementReason(reason)}]`;
@@ -31,7 +42,39 @@ export async function redactText(
   input: string,
   operationOptions: RedactionOperationOptions = {},
 ): Promise<RedactionResult<string>> {
-  const result = await redactTextInternal(input, operationOptions);
+  const startedAtMs = Date.now();
+  const resolved = resolveRedactionOperationOptions(operationOptions);
+  if (!resolved.ok) {
+    return createFailure(
+      resolved.error.code,
+      resolved.error.message,
+      [{ code: resolved.error.code }],
+      {},
+      {
+        nodesVisited: 1,
+        stringCodeUnits: typeof input === "string" ? input.length : 0,
+      },
+    );
+  }
+  return redactTextWithBudget(input, resolved.value, undefined, startedAtMs);
+}
+
+export async function redactTextWithBudget(
+  input: string,
+  options: RedactionOptions,
+  budget?: ExecutionBudget,
+  startedAtMs = Date.now(),
+  policyScope?: ContentScope,
+  target: "content" | "key" = "content",
+): Promise<RedactionResult<string>> {
+  const result = await redactTextInternal(
+    input,
+    options,
+    budget,
+    startedAtMs,
+    target === "key" ? undefined : policyScope,
+    policyScope,
+  );
   result.report.timings = {
     ...result.report.timings,
     nodesVisited: 1,
@@ -42,25 +85,15 @@ export async function redactText(
 
 async function redactTextInternal(
   input: string,
-  operationOptions: RedactionOperationOptions,
+  options: RedactionOptions,
+  budget?: ExecutionBudget,
+  startedAtMs = Date.now(),
+  scope?: ContentScope,
+  policyScope = scope,
 ): Promise<RedactionResult<string>> {
-  const startedAtMs = Date.now();
   const warnings: RedactionWarning[] = [];
-  const optionsResult = resolveRedactionOperationOptions(operationOptions);
-  if (!optionsResult.ok) {
-    warnings.push({ code: optionsResult.error.code });
-    return createFailure(
-      optionsResult.error.code,
-      optionsResult.error.message,
-      warnings,
-    );
-  }
-
-  const options = optionsResult.value;
-  const totalDeadlineEpochMs = totalDeadlineEpochMsFromOptions(
-    startedAtMs,
-    options,
-  );
+  const totalDeadlineEpochMs =
+    budget?.deadline ?? deadlineFromOptions(options, startedAtMs);
   let detectorRuns = 0;
   let detectorDurationMs = 0;
   if (typeof input !== "string") {
@@ -117,7 +150,12 @@ async function redactTextInternal(
     );
   }
 
-  const detectorResult = resolveDetectors(options);
+  const base = budget
+    ? (budget.detectorPlan ??= resolveDetectors(options))
+    : resolveDetectors(options);
+  const detectorResult = policyScope
+    ? scopedDetectors(base, options.scopes?.[policyScope])
+    : base;
   if (!detectorResult.ok) {
     warnings.push({
       code: detectorResult.error.code,
@@ -151,6 +189,22 @@ async function redactTextInternal(
     );
   }
 
+  // Reserve enough capacity for the entire pass before calling any detector.
+  // Charge only dispatched calls, including when a detector fails early.
+  if (
+    budget &&
+    budget.detectorRuns + detectors.length > budget.maxDetectorRuns
+  ) {
+    warnings.push({ code: "max_detector_runs_exceeded" });
+    return createFailure(
+      "max_detector_runs_exceeded",
+      "Detector execution count exceeded the configured redaction limit.",
+      warnings,
+      {},
+      timingMetrics(startedAtMs, detectorDurationMs, detectorRuns),
+    );
+  }
+
   const detections: Detection[] = [];
 
   for (const detector of detectors) {
@@ -164,25 +218,53 @@ async function redactTextInternal(
     }
 
     let detectorDetections: Detection[];
-    const detectorControl = createDetectorControl(
-      options,
-      totalDeadlineEpochMs,
-    );
+    const match =
+      options.signal === undefined &&
+      options.limits?.maxDetectorDurationMs === undefined
+        ? builtInMatcher(detector)
+        : undefined;
+    let detectorControl: DetectorControl | undefined;
     const detectorStartedAtMs = Date.now();
     let detectorDurationRecorded = false;
     detectorRuns += 1;
+    if (budget) budget.detectorRuns += 1;
 
     try {
-      detectorDetections = await runDetector(
-        detector,
-        input,
-        detectorControl,
-        Math.max(
-          0,
-          (options.limits?.maxTotalDetections ?? Number.MAX_SAFE_INTEGER) -
-            detections.length,
-        ),
+      const remaining = Math.max(
+        0,
+        (budget?.remainingDetections ??
+          options.limits?.maxTotalDetections ??
+          Number.MAX_SAFE_INTEGER) - detections.length,
       );
+      if (match) {
+        detectorDetections = match(input);
+        if (detectorDetections.length > remaining) {
+          throw new DetectorRunError("max_total_detections_exceeded");
+        }
+      } else if (
+        !options.signal &&
+        options.limits?.maxDetectorDurationMs === undefined &&
+        totalDeadlineEpochMs === undefined
+      ) {
+        // With no cancellation source or timer, an abort race cannot win.
+        // Still isolate each custom call and validate every returned range.
+        const output = await detector.detect(input, {
+          detectorId: detector.id,
+          inputLength: input.length,
+          signal: new AbortController().signal,
+          ...(scope ? { scope } : {}),
+        });
+        detectorDetections = normalizeDetectorOutput(output, remaining);
+      } else {
+        detectorControl = createDetectorControl(options, totalDeadlineEpochMs);
+        detectorDetections = await runDetector(
+          detector,
+          input,
+          detectorControl,
+          remaining,
+          scope,
+        );
+      }
       if (options.signal?.aborted)
         throw new DetectorRunError("redaction_aborted");
     } catch (error) {
@@ -204,7 +286,7 @@ async function redactTextInternal(
       if (!detectorDurationRecorded) {
         detectorDurationMs += Date.now() - detectorStartedAtMs;
       }
-      detectorControl.dispose();
+      detectorControl?.dispose();
     }
 
     if (isTotalDurationExceeded(totalDeadlineEpochMs)) {
@@ -254,6 +336,26 @@ async function redactTextInternal(
     }
   }
 
+  if (budget) budget.remainingDetections -= detections.length;
+  if (detections.length === 0) {
+    if (isTotalDurationExceeded(totalDeadlineEpochMs)) {
+      return totalDurationFailure(
+        warnings,
+        startedAtMs,
+        detectorDurationMs,
+        detectorRuns,
+      );
+    }
+    return {
+      ok: true,
+      value: input,
+      warnings,
+      report: createEmptyReport(
+        warnings,
+        timingMetrics(startedAtMs, detectorDurationMs, detectorRuns),
+      ),
+    };
+  }
   const selectedDetectionsResult = selectNonOverlappingDetections(
     detections,
     warnings,
@@ -264,21 +366,13 @@ async function redactTextInternal(
   }
 
   const selectedDetections = selectedDetectionsResult.value;
-  const maxTotalDetections = options.limits?.maxTotalDetections;
-  if (
-    maxTotalDetections !== undefined &&
-    selectedDetections.length > Math.max(0, maxTotalDetections)
-  ) {
-    warnings.push({ code: "max_total_detections_exceeded" });
-    return createFailure(
-      "max_total_detections_exceeded",
-      "Detection count exceeded the configured redaction limit.",
-      warnings,
-      {},
-      timingMetrics(startedAtMs, detectorDurationMs, detectorRuns),
-    );
+  if (budget?.audit) {
+    for (const { start, end, reason } of selectedDetections) {
+      const range = [start, end, reason].join("/");
+      budget.audit.edits.add(budget.audit.path + "|" + range);
+      budget.audit.ranges.push(range);
+    }
   }
-
   const replacement = options.replacement ?? defaultReplacementToken;
   const redaction = applyRedactions(
     input,
@@ -290,6 +384,14 @@ async function redactTextInternal(
   );
   if (!redaction.ok) {
     return redaction;
+  }
+  if (isTotalDurationExceeded(totalDeadlineEpochMs)) {
+    return totalDurationFailure(
+      warnings,
+      startedAtMs,
+      detectorDurationMs,
+      detectorRuns,
+    );
   }
 
   const report = createRedactionReport(
@@ -323,6 +425,7 @@ async function runDetector(
   input: string,
   control: DetectorControl,
   maxDetections: number,
+  scope?: ContentScope,
 ): Promise<Detection[]> {
   if (control.signal.aborted) {
     throw new DetectorRunError(control.failureCode());
@@ -351,6 +454,7 @@ async function runDetector(
           detectorId: detector.id,
           inputLength: input.length,
           signal: control.signal,
+          ...(scope ? { scope } : {}),
           ...(control.deadlineEpochMs === undefined
             ? {}
             : { deadlineEpochMs: control.deadlineEpochMs }),
@@ -450,7 +554,7 @@ function detectorFailureMessage(
   }
 }
 
-function isValidDetection(input: string, detection: Detection): boolean {
+export function isValidDetection(input: string, detection: Detection): boolean {
   return (
     Number.isInteger(detection.start) &&
     Number.isInteger(detection.end) &&
@@ -481,11 +585,11 @@ function isLowSurrogate(codeUnit: number): boolean {
 }
 
 function selectNonOverlappingDetections(
-  detections: readonly Detection[],
+  detections: Detection[],
   warnings: RedactionWarning[],
   timings: ReturnType<typeof timingMetrics>,
-): RedactionResult<Detection[]> {
-  const sorted = [...detections].sort((left, right) => {
+): StepResult<Detection[]> {
+  const sorted = detections.sort((left, right) => {
     if (left.start !== right.start) {
       return left.start - right.start;
     }
@@ -522,15 +626,7 @@ function selectNonOverlappingDetections(
     lastEnd = detection.end;
   }
 
-  return {
-    ok: true,
-    value: selected,
-    report: createRedactionReport(
-      selected.map((detection) => detection.reason),
-      warnings,
-    ),
-    warnings,
-  };
+  return { ok: true, value: selected };
 }
 
 function applyRedactions(
@@ -540,7 +636,7 @@ function applyRedactions(
   warnings: RedactionWarning[],
   timings: ReturnType<typeof timingMetrics>,
   signal?: AbortSignal,
-): RedactionResult<string> {
+): StepResult<string> {
   let output = "";
   let cursor = 0;
 
@@ -572,16 +668,7 @@ function applyRedactions(
   }
 
   output += input.slice(cursor);
-  return {
-    ok: true,
-    value: output,
-    report: createRedactionReport(
-      detections.map((detection) => detection.reason),
-      warnings,
-      timings,
-    ),
-    warnings,
-  };
+  return { ok: true, value: output };
 }
 
 function timingMetrics(
@@ -594,16 +681,6 @@ function timingMetrics(
     detectorDurationMs,
     detectorRuns,
   };
-}
-
-function totalDeadlineEpochMsFromOptions(
-  startedAtMs: number,
-  options: RedactionOptions,
-): number | undefined {
-  const maxTotalDurationMs = options.limits?.maxTotalDurationMs;
-  return maxTotalDurationMs === undefined
-    ? undefined
-    : startedAtMs + Math.max(0, maxTotalDurationMs);
 }
 
 function isTotalDurationExceeded(deadlineEpochMs: number | undefined): boolean {

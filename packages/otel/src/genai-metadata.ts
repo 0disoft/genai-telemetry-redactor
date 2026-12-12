@@ -1,6 +1,10 @@
+import {
+  BUILT_IN_REASON_KEYS,
+  SAFE_WARNING_CODES,
+  fields,
+  validated,
+} from "./attributes.js";
 import type { RedactionReport } from "../../core/src/index.js";
-import { REDACTION_WARNING_CODES } from "../../core/src/warning-codes.js";
-import { isSafeTelemetryLabel } from "../../core/src/safe-label.js";
 import type {
   OtelGenAIAttributeMap,
   OtelGenAIMetadata,
@@ -11,14 +15,6 @@ import {
   OTEL_GENAI_SEMCONV_SOURCE,
   OTEL_GENAI_SEMCONV_STATUS,
 } from "./semconv.js";
-
-const BUILT_IN_REASON_KEYS = new Set([
-  "email",
-  "bearer_token",
-  "api_key",
-  "url",
-]);
-const SAFE_WARNING_CODES = new Set<string>(REDACTION_WARNING_CODES);
 
 export function mapRedactionReportToGenAIMetadata(
   report: RedactionReport,
@@ -53,91 +49,13 @@ function mapRedactionReportToGenAIMetadataInternal(
       report.totalRedactions,
     ),
   };
-  assignSafeLabel(
-    attributes,
-    droppedMetadataKeys,
-    "gen_ai.operation.name",
-    "operationName",
-    options.operationName,
-  );
-  assignSafeLabel(
-    attributes,
-    droppedMetadataKeys,
-    "gen_ai.provider.name",
-    "providerName",
-    options.providerName,
-  );
-  assignSafeLabel(
-    attributes,
-    droppedMetadataKeys,
-    "gen_ai.request.model",
-    "requestModel",
-    options.requestModel,
-  );
-  assignSafeLabel(
-    attributes,
-    droppedMetadataKeys,
-    "gen_ai.response.model",
-    "responseModel",
-    options.responseModel,
-  );
-  assignSafeLabel(
-    attributes,
-    droppedMetadataKeys,
-    "error.type",
-    "errorClass",
-    options.errorClass,
-  );
-
-  assignSafeNumber(
-    attributes,
-    droppedMetadataKeys,
-    "genai_redactor.operation.duration_ms",
-    "latencyMs",
-    options.latencyMs,
-  );
-  assignSafeNumber(
-    attributes,
-    droppedMetadataKeys,
-    "genai_redactor.redaction.duration_ms",
-    "report.timings.durationMs",
-    report.timings?.durationMs,
-  );
-  assignSafeNumber(
-    attributes,
-    droppedMetadataKeys,
-    "genai_redactor.redaction.detector_duration_ms",
-    "report.timings.detectorDurationMs",
-    report.timings?.detectorDurationMs,
-  );
-  assignSafeInteger(
-    attributes,
-    droppedMetadataKeys,
-    "genai_redactor.redaction.detector_runs",
-    "report.timings.detectorRuns",
-    report.timings?.detectorRuns,
-  );
-  assignSafeInteger(
-    attributes,
-    droppedMetadataKeys,
-    "gen_ai.usage.input_tokens",
-    "tokenUsage.inputTokens",
-    options.tokenUsage?.inputTokens,
-  );
-  assignSafeInteger(
-    attributes,
-    droppedMetadataKeys,
-    "gen_ai.usage.output_tokens",
-    "tokenUsage.outputTokens",
-    options.tokenUsage?.outputTokens,
-  );
-  assignSafeInteger(
-    attributes,
-    droppedMetadataKeys,
-    "genai_redactor.usage.total_tokens",
-    "tokenUsage.totalTokens",
-    options.tokenUsage?.totalTokens,
-  );
+  for (const { key, source, read } of fields) {
+    const value = read(options, report);
+    if (value === undefined) continue;
+    const safe = validated(key, value);
+    if (safe === undefined) droppedMetadataKeys.push(source);
+    else attributes[key] = safe;
+  }
 
   if ((options as { captureContent?: unknown }).captureContent === true) {
     droppedMetadataKeys.push("captureContent");
@@ -184,72 +102,14 @@ function safeLabelOrDefault(value: string | undefined, fallback: string) {
     return fallback;
   }
 
-  return isSafeLabel(value) ? value : fallback;
-}
-
-function assignSafeLabel(
-  attributes: OtelGenAIAttributeMap,
-  droppedMetadataKeys: string[],
-  attributeName: string,
-  optionName: string,
-  value: string | undefined,
-) {
-  if (value === undefined) {
-    return;
-  }
-
-  if (!isSafeLabel(value)) {
-    droppedMetadataKeys.push(optionName);
-    return;
-  }
-
-  attributes[attributeName] = value;
-}
-
-function assignSafeNumber(
-  attributes: OtelGenAIAttributeMap,
-  droppedMetadataKeys: string[],
-  attributeName: string,
-  optionName: string,
-  value: number | undefined,
-) {
-  if (value === undefined) {
-    return;
-  }
-
-  if (!Number.isFinite(value) || value < 0) {
-    droppedMetadataKeys.push(optionName);
-    return;
-  }
-
-  attributes[attributeName] = value;
-}
-
-function assignSafeInteger(
-  attributes: OtelGenAIAttributeMap,
-  droppedMetadataKeys: string[],
-  attributeName: string,
-  optionName: string,
-  value: number | undefined,
-) {
-  if (value === undefined) {
-    return;
-  }
-
-  if (!Number.isSafeInteger(value) || value < 0) {
-    droppedMetadataKeys.push(optionName);
-    return;
-  }
-
-  attributes[attributeName] = value;
-}
-
-function isSafeLabel(value: string) {
-  return isSafeTelemetryLabel(value);
+  return validated("genai_redactor.otel.genai.semconv.label", value) ===
+    undefined
+    ? fallback
+    : value;
 }
 
 function nonNegativeInteger(value: number) {
-  if (!Number.isFinite(value) || value < 0) {
+  if (!Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) {
     return 0;
   }
 
@@ -261,7 +121,10 @@ function safeReasonCounts(countsByReason: Record<string, number>) {
 
   for (const [reason, count] of Object.entries(countsByReason)) {
     const key = BUILT_IN_REASON_KEYS.has(reason) ? reason : "custom";
-    counts[key] = (counts[key] ?? 0) + nonNegativeInteger(count);
+    counts[key] = Math.min(
+      Number.MAX_SAFE_INTEGER,
+      (counts[key] ?? 0) + nonNegativeInteger(count),
+    );
   }
 
   return counts;
@@ -271,9 +134,9 @@ function safeRedactionStatus(
   value: unknown,
   droppedMetadataKeys: string[],
 ): RedactionReport["status"] {
-  if (value === "unchanged" || value === "redacted" || value === "failed") {
-    return value;
-  }
+  const status = validated("genai_redactor.redaction.status", value);
+  if (status === "unchanged" || status === "redacted" || status === "failed")
+    return status;
 
   droppedMetadataKeys.push("report.status");
   return "failed";

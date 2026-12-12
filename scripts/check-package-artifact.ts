@@ -1,3 +1,4 @@
+import { parsePackResult } from "./parse-pack-result.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
@@ -5,14 +6,6 @@ import { readFile } from "node:fs/promises";
 type PackageJson = {
   exports?: Record<string, { types?: string; default?: string }>;
   files?: string[];
-};
-
-type PackFile = {
-  path: string;
-};
-
-type PackResult = {
-  files?: PackFile[];
 };
 
 const execFileAsync = promisify(execFile);
@@ -27,6 +20,7 @@ const FORBIDDEN_ARTIFACT_PATHS = [
 ];
 const FORBIDDEN_ARTIFACT_SEGMENTS = ["/test/"];
 const REQUIRED_FILES = [
+  "docs/library/redaction-policy.schema.json",
   "package.json",
   "README.md",
   "LICENSE",
@@ -75,7 +69,7 @@ checkFilesAllowList(packageJson);
 
 const packResult = await dryRunPack();
 const packedFiles = new Set(
-  (packResult.files ?? []).map((file) => normalizePath(file.path)),
+  packResult.files.map((file) => normalizePath(file.path)),
 );
 
 checkRequiredFiles(packedFiles);
@@ -103,7 +97,7 @@ function checkFilesAllowList(packageJson: PackageJson) {
   }
 }
 
-async function dryRunPack(): Promise<PackResult> {
+async function dryRunPack() {
   const command =
     process.platform === "win32"
       ? {
@@ -123,15 +117,7 @@ async function dryRunPack(): Promise<PackResult> {
     windowsHide: true,
     maxBuffer: 1024 * 1024 * 10,
   });
-  const parsed = JSON.parse(stdout) as PackResult[];
-  const [result] = parsed;
-
-  if (parsed.length !== 1 || !result) {
-    violations.push(`npm pack dry-run returned ${parsed.length} artifacts`);
-    return {};
-  }
-
-  return result;
+  return parsePackResult(stdout);
 }
 
 function checkRequiredFiles(packedFiles: ReadonlySet<string>) {

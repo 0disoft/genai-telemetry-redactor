@@ -2,24 +2,94 @@
   "schemaVersion": "genai-telemetry-redactor/performance-baseline/v1",
   "cases": {
     "text_16k": {
-      "iterations": 20,
+      "iterations": 40,
       "maxMedianMs": 30,
       "maxP95Ms": 100
     },
     "tool_arguments_100": {
-      "iterations": 10,
+      "iterations": 40,
       "maxMedianMs": 120,
       "maxP95Ms": 350
     },
+    "provider_stream_128": {
+      "iterations": 40,
+      "maxMedianMs": 15,
+      "maxP95Ms": 60
+    },
     "rolling_stream_16k": {
-      "iterations": 10,
+      "iterations": 40,
       "maxMedianMs": 100,
       "maxP95Ms": 300
     },
     "rolling_stream_whitespace_free_16k": {
-      "iterations": 5,
+      "iterations": 40,
       "maxMedianMs": 250,
       "maxP95Ms": 600
+    },
+    "profile_reuse_100": {
+      "iterations": 40,
+      "maxMedianMs": 8,
+      "maxP95Ms": 30
+    },
+    "keys_500": {
+      "iterations": 40,
+      "maxMedianMs": 15,
+      "maxP95Ms": 60
+    },
+    "clean_text_16k": {
+      "iterations": 40,
+      "maxMedianMs": 4,
+      "maxP95Ms": 15
+    },
+    "dense_text_512": {
+      "iterations": 40,
+      "maxMedianMs": 10,
+      "maxP95Ms": 40
+    },
+    "openai_roundtrip": {
+      "iterations": 40,
+      "maxMedianMs": 2,
+      "maxP95Ms": 10
+    },
+    "anthropic_roundtrip": {
+      "iterations": 40,
+      "maxMedianMs": 2,
+      "maxP95Ms": 10
+    },
+    "async_detector_50": {
+      "iterations": 40,
+      "maxMedianMs": 8,
+      "maxP95Ms": 30
+    },
+    "tools_buffered_total": {
+      "iterations": 40,
+      "maxMedianMs": 40,
+      "maxP95Ms": 120
+    },
+    "tools_buffered_seal": {
+      "iterations": 40,
+      "maxMedianMs": 40,
+      "maxP95Ms": 120
+    },
+    "tools_incremental_total": {
+      "iterations": 40,
+      "maxMedianMs": 40,
+      "maxP95Ms": 120
+    },
+    "tools_incremental_seal": {
+      "iterations": 40,
+      "maxMedianMs": 40,
+      "maxP95Ms": 120
+    },
+    "policy_256_keys_500": {
+      "iterations": 40,
+      "maxMedianMs": 10,
+      "maxP95Ms": 40
+    },
+    "policy_omit_500": {
+      "iterations": 40,
+      "maxMedianMs": 10,
+      "maxP95Ms": 40
     }
   }
 }

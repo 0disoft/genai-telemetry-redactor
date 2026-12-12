@@ -53,6 +53,161 @@ The helper returns redacted request and response payloads plus metadata-only
 telemetry attributes. It does not call a model provider, own credentials, export
 spans, store prompts, or guarantee perfect sensitive-data detection.
 
+## Reuse a redactor across calls
+
+```ts
+import { createTelemetryRedactor, applyRedactionMetadata } from "genai-telemetry-redactor";
+
+const redactor = createTelemetryRedactor({
+  adapter: "openai-compatible",
+  telemetry: { providerName: "openai" },
+});
+
+const { response, redaction } = await redactor.run({
+  request,
+  execute: () => clientCall(request),
+});
+applyRedactionMetadata(span, redaction.telemetry);
+```
+
+Keep the original `response` in your application. Never log the combined
+result. Use `redactor.redact({ request, response })` for an existing pair.
+The factory extracts model labels and token counters by default. Only use
+trusted model names or set `extractMetadata: false`. See the [SDK contract](docs/sdk/public-api.md#reusable-redactors)
+and [runnable example](examples/telemetry-redactor.ts).
+
+## Add detection by content scope
+
+In 1.5, add detectors to a specific scope and inspect the resulting profile
+without processing a payload. This example keeps the four defaults on Chat
+output and adds IP detection only for tool arguments.
+
+```ts
+import { createRedactionProfile, describeRedactionProfile } from "genai-telemetry-redactor";
+
+const prepared = createRedactionProfile({
+  scopes: {
+    tool_arguments: { action: "redact", additionalBuiltIns: ["ip_address"] },
+  },
+});
+if (!prepared.ok) throw new Error(prepared.error.code);
+const plan = describeRedactionProfile(prepared.value);
+// plan.scopeDetectorCounts.tool_arguments === 5
+// plan.rollingEligible === true
+```
+
+Pass the profile under `redaction: { profile: prepared.value }` when creating
+a redactor. Set `profileRolling: true` on independent progressive Chat
+streams to release eligible output prefixes. See the
+[example](examples/provider-stream.ts) and [fallback rules](docs/sdk/public-api.md#profile-rolling-in-15).
+
+## Check field rules before deployment
+
+In 1.4, use `analyzeRedactionPolicy` to check a profile configuration
+without submitting content. The diagnostics use zero-based rule indexes.
+
+```ts
+import { analyzeRedactionPolicy } from "genai-telemetry-redactor";
+
+const result = analyzeRedactionPolicy({
+  policyVersion: 1,
+  fieldRules: [
+    { path: ["items", "*"], action: "omit" },
+    { path: ["items", 0, "note"], action: "redact" },
+  ],
+});
+if (!result.ok) throw new Error(result.error.code);
+// Rule 1 is shadowed by rule 0.
+console.log(result.value.diagnostics);
+```
+
+Reuse a profile across requests to amortize the cost of indexing paths.
+See [field rule analysis](docs/library/public-api.md#field-rule-analysis-in-14).
+
+## Policy checks
+
+In 1.9, compare two prepared profiles before deploying a policy change.
+Use synthetic samples. The result contains aggregate counts only.
+
+```ts
+import { compareRedactionPolicies, importRedactionPolicy } from "genai-telemetry-redactor";
+
+const baseline = importRedactionPolicy({ policyVersion: 1 });
+const candidate = importRedactionPolicy({
+  policyVersion: 1,
+  fieldRules: [{ path: ["internal"], action: "omit" }],
+});
+const review = await compareRedactionPolicies({
+  baseline, candidate, samples: [{ input: { internal: 7 } }],
+});
+if (review.failedSamples || review.removedRedactions) throw Error("Review required");
+```
+
+See the [policy tools](docs/library/public-api.md#policy-tools-in-19),
+[JSON Schema](docs/library/redaction-policy.schema.json) and
+[quality example](examples/policy-tools.ts). In a checkout run
+`pnpm run policy-quality examples/policy-quality.json` for a CI gate.
+
+## Provider streams
+
+```ts
+for await (const event of redactor.stream(events, { mode: "atomic" })) {
+  if (event.type === "complete" || event.type === "error") {
+    applyRedactionMetadata(span, event.telemetry);
+  }
+}
+```
+
+Pass decoded Chat Completions, projected Responses or Anthropic Messages events. Omit mode
+for metadata only. Atomic mode emits validated parts before a metadata-only terminal event.
+Use `collectTelemetryStream` to assemble parts. Progressive mode defaults to single-choice Chat text. In 1.1, use
+`{ mode: "progressive", progressiveParts: true }` for interleaved Chat
+choices, completed tool calls and Anthropic content blocks. Track each
+part separately. A subsequent error cannot retract earlier deltas.
+In 1.2, add `incrementalToolArguments: true` to parse tool JSON as
+fragments arrive. Detection and output still wait for the tool to close.
+Use `maxActiveParts` and `maxPendingOutputLength` to limit concurrent
+parts and the redacted output queued for a single provider event.
+In 1.7, `openai-responses` accepts [projected events](docs/adapters/openai-compatible-shape.md#responses-event-streams)
+for assistant text and function arguments. Choose `{mode:"atomic"}` for
+whole-response validation or `progressiveStreamOptions()` for delivery
+at each validated output item. See [the stream example](examples/responses-stream.ts).
+See [stream modes](docs/sdk/public-api.md#provider-streams) and
+[the runnable example](examples/provider-stream.ts).
+
+In 1.6, use `progressiveStreamOptions({ maxActiveParts: 8, maxPendingOutputLength: 65536 })`
+to enable independent delivery and incremental tool parsing. Pass
+`{ maxCollectedParts: 100, maxCollectedLength: 1_000_000 }` as the second
+argument to `collectTelemetryStream` to cap total parts and redacted UTF-16
+units. Overflow rejects with `RangeError`. For early delivery, iterate
+`completedTelemetryParts(stream)` and handle each part in closing order.
+Always check the terminal event for a late failure.
+
+In 1.8, opt into provider usage and aggregate stream diagnostics independently.
+Explicit counters take precedence. Missing totals stay absent.
+
+```ts
+const stream = redactor.stream(events, {
+  extractUsage: true,
+  streamDiagnostics: true,
+});
+for await (const event of stream) {
+  if (event.type === "complete" || event.type === "error") {
+    applyRedactionMetadata(span, event.telemetry);
+  }
+}
+```
+
+This example keeps content capture disabled. See [measurement boundaries](docs/sdk/public-api.md#stream-observability-in-18).
+
+## OpenAI Responses
+
+Use `adapter: "openai-responses"` for text messages, function calls and
+function results in Responses item arrays. Pass only a [supported projection](docs/adapters/openai-compatible-shape.md#responses-projections).
+Full SDK objects, unknown fields and unsupported media can fail validation.
+On failure omit content. Never log the original payload as a fallback.
+See [the executable SDK example](examples/openai-responses.ts).
+
 ## Limit and Report Notes
 
 `maxDetectors` limits how many detectors may run for one text or object-key
@@ -95,10 +250,28 @@ policy. A successful profile can be passed to `redactText`, `redactJsonLike`,
 limit, or replacement overrides.
 
 Profile creation fails safely with `invalid_redaction_profile` for an empty
-effective detector set, duplicate detector IDs, invalid limits, or a
+effective policy, duplicate detector IDs, invalid limits, or a
 `maxDetectors` value below the configured detector count. Profiles preserve the
 existing fail-closed overlap policy; they do not add detector priority or
 automatically disable built-ins when custom detectors are present.
+
+## Structural masking
+
+```ts
+const profile = createRedactionProfile({
+  fieldRules: [{ path: ["items", "*", "note"], action: "redact" }],
+  policyVersion: 1,
+  scopes: { system: { action: "omit" } },
+  builtInDetectors: ["email", "bearer_token", "api_key", "url", "ip_address"],
+});
+```
+
+Paths are relative to the structured value, including decoded tool arguments.
+In v1, omit removes selected data. Use mask for the legacy fixed marker.
+Read the [1.0 migration guide](docs/library/migration-guide.md#100) before upgrading.
+The optional detectors are JWT shapes, international phone numbers, Luhn-checked
+card numbers and IPv4. See [the runnable example](examples/structural-policy.ts)
+and [policy boundaries](docs/library/public-api.md).
 
 ## Source Files
 
@@ -193,9 +366,8 @@ package contract failure.
 The MVP must not become a telemetry backend, model gateway, prompt store, legal
 compliance product, or full DLP platform.
 
-Streaming content export is not part of the first safe path. Streaming telemetry
-must remain metadata-only until an ADR, rolling-buffer policy, and chunk-boundary
-fixtures prove redaction behavior.
+Streaming defaults to metadata-only. See [ADR 0018](docs/adr/0018-provider-streams.md)
+for the opt-in event shapes and cancellation policy.
 
 ## Repository Hygiene
 

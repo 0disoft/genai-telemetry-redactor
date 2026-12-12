@@ -1,3 +1,4 @@
+import type { Redacted } from "../../core/src/types.js";
 import {
   cloneRecord,
   invalidRecordPath,
@@ -9,60 +10,34 @@ import {
   isRecord,
   type MutableRecord,
 } from "../../core/src/adapter-record.js";
-import {
-  createFailure,
-  failureFromResult,
-  success,
-} from "../../core/src/adapter-result.js";
+import { createFailure } from "../../core/src/adapter-result.js";
 import {
   ARRAY_LIMIT_EXCEEDED,
   dataEntries,
 } from "../../core/src/data-array.js";
+import type { ExecutionBudget } from "../../core/src/execution-budget.js";
+import { OMITTED } from "../../core/src/redact-json-like.js";
 import {
-  redactJsonLike,
-  redactText,
-  redactToolArguments,
-  type RedactionOperationOptions,
-  type RedactionOptions,
-  type RedactionReport,
+  type ContentScope,
   type RedactionResult,
   type RedactionWarning,
 } from "../../core/src/index.js";
-import { resolveRedactionOperationOptions } from "../../core/src/redaction-profile.js";
-import {
-  createRedactionReportAccumulator,
-  type RedactionReportAccumulator,
-} from "../../core/src/report.js";
+import { type ShapePreservingOptions } from "../../core/src/redaction-profile.js";
+import { stepSuccess, type StepResult } from "../../core/src/report.js";
 import type {
   OpenAICompatibleOptions,
   OpenAICompatibleStreamRedactionMetadata,
 } from "./types.js";
 import {
-  LosslessJsonToolArgumentsError,
-  redactJsonToolArgumentsString,
-} from "./lossless-json-tool-arguments.js";
-
-type AdapterState = {
-  redaction: RedactionOptions;
-  totalDeadlineEpochMs: number | undefined;
-  maxTotalDetections: number;
-  maxDetectorRuns: number;
-  maxTotalNodes: number;
-  maxTotalStringLength: number;
-  totalDetections: number;
-  detectorRuns: number;
-  totalNodes: number;
-  totalStringLength: number;
-  detectorCount: number;
-  redactToolNames: boolean;
-  reportAccumulator: RedactionReportAccumulator;
-  warnings: RedactionWarning[];
-};
-
-const DEFAULT_MAX_TOTAL_DETECTIONS = 10_000;
-const DEFAULT_MAX_DETECTOR_RUNS = 50_000;
-const DEFAULT_MAX_TOTAL_NODES = 10_000;
-const DEFAULT_MAX_TOTAL_STRING_LENGTH = 1_000_000;
+  type AdapterState,
+  createAdapterState,
+  redactStructuredMetadata,
+  redactToolArgumentsValue,
+  redactStringValue,
+  redactValue,
+  finishPayload,
+  unsupportedShape,
+} from "./adapter-common.js";
 
 const REQUEST_KEYS = new Set([
   "messages",
@@ -91,11 +66,27 @@ const MESSAGE_KEYS = new Set(["role", "content", "tool_calls"]);
 const TOOL_CALL_KEYS = new Set(["id", "type", "function"]);
 const FUNCTION_KEYS = new Set(["name", "arguments"]);
 
+export function redactOpenAICompatibleRequest<T>(
+  input: T,
+  options?: ShapePreservingOptions & { redactToolNames?: boolean },
+): Promise<RedactionResult<Redacted<T>>>;
+export function redactOpenAICompatibleRequest<T>(
+  input: T,
+  options?: OpenAICompatibleOptions,
+): Promise<RedactionResult<unknown>>;
 export async function redactOpenAICompatibleRequest<T>(
   input: T,
   options: OpenAICompatibleOptions = {},
-): Promise<RedactionResult<T>> {
-  const stateResult = createAdapterState(options);
+): Promise<RedactionResult<unknown>> {
+  return redactOpenAICompatibleRequestWithBudget(input, options);
+}
+
+export async function redactOpenAICompatibleRequestWithBudget(
+  input: unknown,
+  options: OpenAICompatibleOptions,
+  budget?: ExecutionBudget,
+): Promise<RedactionResult<unknown>> {
+  const stateResult = createAdapterState(options, budget);
   if (!stateResult.ok) {
     return stateResult.failure;
   }
@@ -122,7 +113,7 @@ export async function redactOpenAICompatibleRequest<T>(
       return redactResult;
     }
 
-    return finishPayload(cloned as T, state);
+    return finishPayload(cloned, state);
   } catch (error) {
     if (error === ARRAY_LIMIT_EXCEEDED) {
       const code = "max_array_length_exceeded";
@@ -137,11 +128,27 @@ export async function redactOpenAICompatibleRequest<T>(
   }
 }
 
+export function redactOpenAICompatibleResponse<T>(
+  input: T,
+  options?: ShapePreservingOptions & { redactToolNames?: boolean },
+): Promise<RedactionResult<Redacted<T>>>;
+export function redactOpenAICompatibleResponse<T>(
+  input: T,
+  options?: OpenAICompatibleOptions,
+): Promise<RedactionResult<unknown>>;
 export async function redactOpenAICompatibleResponse<T>(
   input: T,
   options: OpenAICompatibleOptions = {},
-): Promise<RedactionResult<T>> {
-  const stateResult = createAdapterState(options);
+): Promise<RedactionResult<unknown>> {
+  return redactOpenAICompatibleResponseWithBudget(input, options);
+}
+
+export async function redactOpenAICompatibleResponseWithBudget(
+  input: unknown,
+  options: OpenAICompatibleOptions,
+  budget?: ExecutionBudget,
+): Promise<RedactionResult<unknown>> {
+  const stateResult = createAdapterState(options, budget);
   if (!stateResult.ok) {
     return stateResult.failure;
   }
@@ -168,7 +175,7 @@ export async function redactOpenAICompatibleResponse<T>(
       return redactResult;
     }
 
-    return finishPayload(cloned as T, state);
+    return finishPayload(cloned, state);
   } catch (error) {
     if (error === ARRAY_LIMIT_EXCEEDED) {
       const code = "max_array_length_exceeded";
@@ -206,7 +213,7 @@ export function redactOpenAICompatibleStreamEvent<T>(
 async function redactRequestRecord(
   record: MutableRecord,
   state: AdapterState,
-): Promise<RedactionResult<MutableRecord>> {
+): Promise<StepResult<MutableRecord>> {
   if (
     !("messages" in record) &&
     !("prompt" in record) &&
@@ -228,7 +235,8 @@ async function redactRequestRecord(
     if (!result.ok) {
       return result;
     }
-    record.prompt = result.value;
+    if (result.value === OMITTED) delete record.prompt;
+    else record.prompt = result.value;
   }
 
   if ("input" in record) {
@@ -236,7 +244,8 @@ async function redactRequestRecord(
     if (!result.ok) {
       return result;
     }
-    record.input = result.value;
+    if (result.value === OMITTED) delete record.input;
+    else record.input = result.value;
   }
 
   if ("response_format" in record) {
@@ -251,13 +260,13 @@ async function redactRequestRecord(
     record.response_format = result.value;
   }
 
-  return success(record, state);
+  return stepSuccess(record);
 }
 
 async function redactResponseRecord(
   record: MutableRecord,
   state: AdapterState,
-): Promise<RedactionResult<MutableRecord>> {
+): Promise<StepResult<MutableRecord>> {
   if (!Array.isArray(record.choices)) {
     return unsupportedShape(state, "$.choices");
   }
@@ -298,11 +307,18 @@ async function redactResponseRecord(
       if (typeof clonedChoice.text !== "string") {
         return unsupportedShape(state, `$.choices[${index}].text`);
       }
-      const result = await redactStringValue(clonedChoice.text, state);
+      const result = await redactStringValue(
+        clonedChoice.text,
+        state,
+        "output",
+      );
       if (!result.ok) {
         return result;
       }
-      clonedChoice.text = result.value;
+      if (result.value === OMITTED) {
+        if (!("message" in clonedChoice)) continue;
+        delete clonedChoice.text;
+      } else clonedChoice.text = result.value;
     }
 
     if ("message" in clonedChoice) {
@@ -310,6 +326,7 @@ async function redactResponseRecord(
         clonedChoice.message,
         state,
         `$.choices[${index}].message`,
+        "output",
       );
       if (!result.ok) {
         return result;
@@ -334,31 +351,13 @@ async function redactResponseRecord(
     record.usage = result.value;
   }
 
-  return success(record, state);
-}
-
-async function redactStructuredMetadata(
-  value: unknown,
-  state: AdapterState,
-  path: string,
-): Promise<RedactionResult<unknown>> {
-  if (!isRecord(value)) {
-    return unsupportedShape(state, path);
-  }
-
-  const result = await redactJsonLike(value, redactionForCurrentBudget(state));
-  if (!result.ok) {
-    return failureFromResult(result, state);
-  }
-
-  recordCoreReport(state, result.report);
-  return success(result.value, state);
+  return stepSuccess(record);
 }
 
 async function redactMessages(
   value: unknown,
   state: AdapterState,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   if (!Array.isArray(value)) {
     return unsupportedShape(state, "$.messages");
   }
@@ -375,14 +374,15 @@ async function redactMessages(
     messages.push(result.value);
   }
 
-  return success(messages, state);
+  return stepSuccess(messages);
 }
 
 async function redactMessage(
   value: unknown,
   state: AdapterState,
   path: string,
-): Promise<RedactionResult<unknown>> {
+  boundary: "input" | "output" = "input",
+): Promise<StepResult<unknown>> {
   if (!isRecord(value)) {
     return unsupportedShape(state, path);
   }
@@ -403,11 +403,19 @@ async function redactMessage(
       message.content,
       state,
       `${path}.content`,
+      boundary === "output"
+        ? "output"
+        : message.role === "system" || message.role === "developer"
+          ? "system"
+          : message.role === "tool" || message.role === "function"
+            ? "tool_result"
+            : "input",
     );
     if (!result.ok) {
       return result;
     }
-    message.content = result.value;
+    if (result.value === OMITTED) delete message.content;
+    else message.content = result.value;
   }
 
   if ("tool_calls" in message) {
@@ -422,16 +430,17 @@ async function redactMessage(
     message.tool_calls = result.value;
   }
 
-  return success(message, state);
+  return stepSuccess(message);
 }
 
 async function redactContent(
   value: unknown,
   state: AdapterState,
   path: string,
-): Promise<RedactionResult<unknown>> {
+  scope: ContentScope,
+): Promise<StepResult<unknown>> {
   if (typeof value === "string") {
-    return redactStringValue(value, state);
+    return redactStringValue(value, state, scope);
   }
 
   if (Array.isArray(value)) {
@@ -444,33 +453,21 @@ async function redactContent(
         return unsupportedShape(state, `${path}[${index}]`);
       }
 
-      const result = await redactJsonLike(
-        part,
-        redactionForCurrentBudget(state),
-      );
-      if (!result.ok) {
-        return failureFromResult(result, state);
-      }
-      recordCoreReport(state, result.report);
-      parts.push(result.value);
+      const result = await redactValue(part, state, scope);
+      if (!result.ok) return result;
+      if (result.value !== OMITTED) parts.push(result.value);
     }
-    return success(parts, state);
+    return stepSuccess(
+      state.redaction.scopes?.[scope]?.action === "omit" ? OMITTED : parts,
+    );
   }
 
   if (value == null) {
-    return success(value, state);
+    return stepSuccess(value);
   }
 
   if (isRecord(value)) {
-    const result = await redactJsonLike(
-      value,
-      redactionForCurrentBudget(state),
-    );
-    if (!result.ok) {
-      return failureFromResult(result, state);
-    }
-    recordCoreReport(state, result.report);
-    return success(result.value, state);
+    return redactValue(value, state, scope);
   }
 
   return unsupportedShape(state, path);
@@ -480,7 +477,7 @@ async function redactToolCalls(
   value: unknown,
   state: AdapterState,
   path: string,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   if (!Array.isArray(value)) {
     return unsupportedShape(state, path);
   }
@@ -549,6 +546,7 @@ async function redactToolCalls(
         if (!result.ok) {
           return result;
         }
+        if (result.value === OMITTED) continue;
         fn.arguments = result.value;
       }
 
@@ -558,75 +556,23 @@ async function redactToolCalls(
     toolCalls.push(clonedToolCall);
   }
 
-  return success(toolCalls, state);
-}
-
-async function redactToolArgumentsValue(
-  value: unknown,
-  state: AdapterState,
-  path: string,
-): Promise<RedactionResult<unknown>> {
-  if (typeof value === "string") {
-    try {
-      const result = await redactJsonToolArgumentsString(
-        value,
-        redactionForCurrentBudget(state),
-      );
-      if (!result.ok) {
-        return failureFromResult(result, state);
-      }
-      recordCoreReport(state, result.report);
-      return success(result.value, state);
-    } catch (error) {
-      if (error instanceof LosslessJsonToolArgumentsError) {
-        state.warnings.push({ code: error.code, path });
-        return createFailure(state, error.code, error.safeMessage);
-      }
-      if (error instanceof SyntaxError) {
-        state.warnings.push({ code: "malformed_tool_arguments", path });
-        return createFailure(
-          state,
-          "malformed_tool_arguments",
-          "Malformed tool arguments could not be safely redacted.",
-        );
-      }
-      throw error;
-    }
-  }
-
-  const result = await redactToolArguments(
-    value,
-    redactionForCurrentBudget(state),
-  );
-  if (!result.ok) {
-    return failureFromResult(result, state);
-  }
-  recordCoreReport(state, result.report);
-  return success(result.value, state);
+  return stepSuccess(toolCalls);
 }
 
 async function redactInputField(
   value: unknown,
   state: AdapterState,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   if (typeof value === "string") {
-    return redactStringValue(value, state);
+    return redactStringValue(value, state, "input");
   }
 
   if (Array.isArray(value) || isRecord(value)) {
-    const result = await redactJsonLike(
-      value,
-      redactionForCurrentBudget(state),
-    );
-    if (!result.ok) {
-      return failureFromResult(result, state);
-    }
-    recordCoreReport(state, result.report);
-    return success(result.value, state);
+    return redactValue(value, state, "input");
   }
 
   if (value == null) {
-    return success(value, state);
+    return stepSuccess(value);
   }
 
   return unsupportedShape(state, "$.input");
@@ -635,9 +581,9 @@ async function redactInputField(
 async function redactStringOrStringArray(
   value: unknown,
   state: AdapterState,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   if (typeof value === "string") {
-    return redactStringValue(value, state);
+    return redactStringValue(value, state, "input");
   }
 
   if (Array.isArray(value)) {
@@ -650,216 +596,18 @@ async function redactStringOrStringArray(
         return unsupportedShape(state, `$.prompt[${index}]`);
       }
 
-      const result = await redactStringValue(item, state);
+      const result = await redactStringValue(item, state, "input");
       if (!result.ok) {
         return result;
       }
-      values.push(result.value);
+      if (result.value !== OMITTED) values.push(result.value);
     }
-    return success(values, state);
+    return stepSuccess(
+      state.redaction.scopes?.input?.action === "omit" ? OMITTED : values,
+    );
   }
 
   return unsupportedShape(state, "$.prompt");
-}
-
-async function redactStringValue(
-  value: unknown,
-  state: AdapterState,
-): Promise<RedactionResult<unknown>> {
-  if (typeof value !== "string") {
-    return success(value, state);
-  }
-
-  if (state.totalNodes + 1 > state.maxTotalNodes) {
-    state.warnings.push({ code: "max_total_nodes_exceeded" });
-    return createFailure(
-      state,
-      "max_total_nodes_exceeded",
-      "Node count exceeded the configured redaction limit.",
-    );
-  }
-
-  if (state.totalStringLength + value.length > state.maxTotalStringLength) {
-    state.warnings.push({ code: "max_total_string_length_exceeded" });
-    return createFailure(
-      state,
-      "max_total_string_length_exceeded",
-      "Total string length exceeded the configured redaction limit.",
-    );
-  }
-
-  if (state.detectorRuns + state.detectorCount > state.maxDetectorRuns) {
-    state.warnings.push({ code: "max_detector_runs_exceeded" });
-    return createFailure(
-      state,
-      "max_detector_runs_exceeded",
-      "Detector execution count exceeded the configured redaction limit.",
-    );
-  }
-
-  const result = await redactText(value, redactionForCurrentBudget(state));
-  if (!result.ok) {
-    return failureFromResult(result, state);
-  }
-
-  recordCoreReport(state, result.report);
-  return success(result.value, state);
-}
-
-function createAdapterState(
-  options: OpenAICompatibleOptions,
-):
-  | { ok: true; value: AdapterState }
-  | { ok: false; failure: RedactionResult<never> } {
-  try {
-    if (!isRecord(options)) {
-      return { ok: false, failure: invalidAdapterOptions() };
-    }
-
-    const { redactToolNames = false, ...operationOptions } = options;
-    if (typeof redactToolNames !== "boolean") {
-      return { ok: false, failure: invalidAdapterOptions() };
-    }
-
-    const redactionResult = resolveRedactionOperationOptions(operationOptions);
-    if (!redactionResult.ok) {
-      return { ok: false, failure: invalidAdapterOptions() };
-    }
-
-    const redaction = redactionResult.value;
-    const totalDeadlineEpochMs = totalDeadlineFromOptions(redaction);
-    const maxTotalDetections =
-      redaction.limits?.maxTotalDetections ?? DEFAULT_MAX_TOTAL_DETECTIONS;
-    const maxDetectorRuns =
-      redaction.limits?.maxDetectorRuns ?? DEFAULT_MAX_DETECTOR_RUNS;
-    const maxTotalNodes =
-      redaction.limits?.maxTotalNodes ?? DEFAULT_MAX_TOTAL_NODES;
-    const maxTotalStringLength =
-      redaction.limits?.maxTotalStringLength ?? DEFAULT_MAX_TOTAL_STRING_LENGTH;
-
-    return {
-      ok: true,
-      value: {
-        redaction,
-        totalDeadlineEpochMs,
-        maxTotalDetections,
-        maxDetectorRuns,
-        maxTotalNodes,
-        maxTotalStringLength,
-        totalDetections: 0,
-        detectorRuns: 0,
-        totalNodes: 0,
-        totalStringLength: 0,
-        detectorCount: detectorCount(redaction),
-        redactToolNames,
-        reportAccumulator: createRedactionReportAccumulator(),
-        warnings: [],
-      },
-    };
-  } catch {
-    return { ok: false, failure: invalidAdapterOptions() };
-  }
-}
-
-function invalidAdapterOptions<T>(): RedactionResult<T> {
-  const state: AdapterState = {
-    redaction: {},
-    totalDeadlineEpochMs: undefined,
-    maxTotalDetections: DEFAULT_MAX_TOTAL_DETECTIONS,
-    maxDetectorRuns: DEFAULT_MAX_DETECTOR_RUNS,
-    maxTotalNodes: DEFAULT_MAX_TOTAL_NODES,
-    maxTotalStringLength: DEFAULT_MAX_TOTAL_STRING_LENGTH,
-    totalDetections: 0,
-    detectorRuns: 0,
-    totalNodes: 0,
-    totalStringLength: 0,
-    detectorCount: 4,
-    redactToolNames: false,
-    reportAccumulator: createRedactionReportAccumulator(),
-    warnings: [{ code: "invalid_redaction_options" }],
-  };
-  return createFailure(
-    state,
-    "invalid_redaction_options",
-    "OpenAI-compatible redaction options are invalid.",
-  );
-}
-
-function totalDeadlineFromOptions(options: RedactionOptions) {
-  const maxTotalDurationMs = options.limits?.maxTotalDurationMs;
-  return maxTotalDurationMs === undefined
-    ? undefined
-    : Date.now() + Math.max(0, maxTotalDurationMs);
-}
-
-function redactionForCurrentBudget(state: AdapterState): RedactionOptions {
-  return {
-    ...state.redaction,
-    limits: {
-      ...state.redaction.limits,
-      maxTotalDetections: Math.max(
-        0,
-        state.maxTotalDetections - state.totalDetections,
-      ),
-      maxDetectorRuns: Math.max(0, state.maxDetectorRuns - state.detectorRuns),
-      maxTotalNodes: Math.max(0, state.maxTotalNodes - state.totalNodes),
-      maxTotalStringLength: Math.max(
-        0,
-        state.maxTotalStringLength - state.totalStringLength,
-      ),
-      ...(state.totalDeadlineEpochMs === undefined
-        ? {}
-        : {
-            maxTotalDurationMs: Math.max(
-              0,
-              state.totalDeadlineEpochMs - Date.now(),
-            ),
-          }),
-    },
-  };
-}
-
-function recordCoreReport(state: AdapterState, report: RedactionReport) {
-  state.totalDetections += report.totalRedactions;
-  state.detectorRuns += report.timings?.detectorRuns ?? 0;
-  state.totalNodes += report.timings?.nodesVisited ?? 0;
-  state.totalStringLength += report.timings?.stringCodeUnits ?? 0;
-  state.reportAccumulator.add(report);
-}
-
-function detectorCount(options: RedactionOptions) {
-  const builtInCount =
-    options.builtInDetectors === false
-      ? 0
-      : (options.builtInDetectors?.length ?? 4);
-  return builtInCount + (options.detectors?.length ?? 0);
-}
-
-// Empty provider collections may never enter a core redaction pass.
-function finishPayload<T>(value: T, state: AdapterState): RedactionResult<T> {
-  const aborted = state.redaction.signal?.aborted;
-  if (
-    aborted ||
-    (state.totalDeadlineEpochMs !== undefined &&
-      Date.now() >= state.totalDeadlineEpochMs)
-  ) {
-    const code = aborted ? "redaction_aborted" : "max_total_duration_exceeded";
-    state.warnings.push({ code });
-    return createFailure(state, code, "Provider redaction was interrupted.");
-  }
-  return success(value, state);
-}
-
-function unsupportedShape<T>(
-  state: AdapterState,
-  path = "$",
-): RedactionResult<T> {
-  state.warnings.push({ code: "unsupported_provider_shape", path });
-  return createFailure(
-    state,
-    "unsupported_provider_shape",
-    "Unsupported OpenAI-compatible shape; content-bearing fields were not exported.",
-  );
 }
 
 function validateAllowedKeys(
@@ -867,16 +615,16 @@ function validateAllowedKeys(
   allowedKeys: ReadonlySet<string>,
   state: AdapterState,
   path: string,
-): RedactionResult<void> {
+): StepResult<void> {
   const invalidPath = invalidRecordPath(record, allowedKeys, path);
   if (invalidPath !== undefined) return unsupportedShape(state, invalidPath);
-  return success(undefined, state);
+  return stepSuccess(undefined);
 }
 
 function validateRequestMetadata(
   record: MutableRecord,
   state: AdapterState,
-): RedactionResult<void> {
+): StepResult<void> {
   if (
     !isOptionalString(record.model) ||
     !isOptionalFiniteNumber(record.temperature) ||
@@ -889,13 +637,13 @@ function validateRequestMetadata(
     return unsupportedShape(state);
   }
 
-  return success(undefined, state);
+  return stepSuccess(undefined);
 }
 
 function validateResponseMetadata(
   record: MutableRecord,
   state: AdapterState,
-): RedactionResult<void> {
+): StepResult<void> {
   if (
     !isOptionalString(record.id) ||
     !isOptionalString(record.object) ||
@@ -906,5 +654,5 @@ function validateResponseMetadata(
     return unsupportedShape(state);
   }
 
-  return success(undefined, state);
+  return stepSuccess(undefined);
 }

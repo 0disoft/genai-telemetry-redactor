@@ -31,6 +31,268 @@ This repository type owns public API surface, package compatibility, semantic ve
 - Package artifacts drift from documented public API.
 - Migration examples contain realistic live-looking credentials or private identifiers.
 
+## 1.9.0
+
+Existing profiles, defaults and redaction outputs require no migration.
+Export a prepared profile, review its [declarative settings](redaction-policy.schema.json)
+and bind detector IDs to trusted local implementations on import. Keep
+custom replacements in application code. Verify a synthetic round trip and
+review changes with [policy tools](public-api.md#policy-tools-in-19) before rollout.
+
+For rollback keep the original application configuration and the previous
+detector implementations. Remove 1.9 imports and the new CI step, reinstall
+1.8.0 and recreate profiles from the saved configuration. Do not pass
+detectorIds directly into the older profile factory.
+
+## 1.8.0
+
+Existing stream calls retain explicit telemetry and no stream diagnostics.
+Enable `extractUsage` and `streamDiagnostics` separately per call. Remove
+manual additive token aggregation before enabling extraction. Check which
+explicit counters override the new defaults. Confirm span consumers accept
+the optional genai_redactor.stream attributes before enabling diagnostics.
+
+To roll back, remove the two flags from stream and preset calls, restore
+caller-supplied usage and remove reads of report.timings.stream before
+installing 1.7.0. The pinned OTel convention and public exports are unchanged.
+
+## 1.7.0
+
+The SDK now consumes supported Responses streams when explicitly selecting
+atomic or independent progressive mode. Previous versions rejected these
+modes for Responses before reading. Review any shared mode configuration
+and keep metadata-only mode where content must stay omitted. The default,
+export list and normalized part schema are unchanged.
+
+Project decoded events using the [supported subset](../adapters/openai-compatible-shape.md#responses-event-streams).
+Validate with synthetic data before enabling early delivery. For rollback,
+drain or cancel active streams, select metadata-only for Responses and
+disable downstream part processing before reinstalling 1.6.0. Already
+delivered parts cannot be withdrawn.
+
+## 1.6.0
+
+Existing calls require no changes. Use `progressiveStreamOptions()` for
+independent parts with incremental tool parsing. Handle local `RangeError`
+when enabling cumulative collection limits. Only process completed parts
+early if a later error can leave previously delivered output in place.
+
+To roll back, drain active streams, restore explicit progressive options
+and remove 1.6 imports and collection options before installing 1.5.0.
+Keep equivalent caller-side limits where required. Full collection delays
+delivery until success and returns parts in first-start order.
+
+## 1.5.0
+
+Existing policies keep their detector selections and stream delivery
+boundaries. To add a detector to one scope, keep its action set to
+`redact` and supply `additionalBuiltIns`. Check the effective counts with
+`describeRedactionProfile(profile)` before sizing detector limits.
+
+For independent progressive Chat streams, opt in with `profileRolling: true`.
+An eligible profile can emit content before the choice ends. Later failures
+cannot retract it. Use atomic mode if partial delivery is unacceptable.
+[Review the restrictions](../sdk/public-api.md#profile-rolling-in-15).
+
+Before reverting to 1.4.0, drain active streams and remove the new helper
+imports and stream flag. Move required additions to the global selection
+or suppress affected content before removing `additionalBuiltIns`.
+Recreate profiles with the target version and check the new limits.
+Older releases reject unknown scope settings.
+
+## 1.4.0
+
+Existing profiles, inline rules and SDK calls need no changes. Profiles
+now index field paths during creation. Reuse a profile for repeated calls.
+Original array indexes, wildcard matching, action precedence and report
+counts are unchanged. No additional warnings appear during redaction.
+
+To check a configuration before using it, call `analyzeRedactionPolicy`
+with the same configuration you pass to `createRedactionProfile`.
+Review [diagnostics](public-api.md#field-rule-analysis-in-14) in your own
+configuration tooling. Findings never remove rules automatically.
+Before reverting to 1.3.0, remove imports of this helper and its types.
+Recreate profiles in the target version. No data conversion is required.
+
+## 1.3.0
+
+No caller changes are required. Keep existing profiles, stream options and
+imports. Tool JSON parsers now share a source-range editor. Chat and
+Responses share adapter state and redaction accounting. The parsers still
+validate at their original boundaries, so an incremental stream may detect
+invalid JSON earlier than a buffered stream. Responses streaming remains
+metadata-only.
+
+Compare the candidate against the 1.2.0 stream snapshot with
+`pnpm run compatibility`. To replay the previous package locally, append
+`--previous-tarball <path-to-trusted-1.2.0.tgz>`. The original registry
+consumer pin is retained. For rollback, drain or cancel in-flight streams
+and use the previous package for new calls. No persisted data needs migration.
+
+## 1.2.0
+
+Existing 1.1 calls keep their defaults. For independent delivery, start
+with `{mode:"progressive", progressiveParts:true}` and optionally add
+`incrementalToolArguments:true`, `maxActiveParts:8` and
+`maxPendingOutputLength:65536`. Choose limits that accommodate concurrent
+tools and replacement expansion. See [stream controls](../sdk/public-api.md#stream-controls-in-12).
+
+Invalid JSON can now terminate an opted-in stream before the closing
+event. A limit violation discards the current batch. Prior batches may
+already have been delivered. For rollback, drain or cancel active calls,
+remove the three options and start new streams with 1.1.0. Use atomic
+mode when downstream consumers cannot tolerate partial delivery.
+
+## 1.1.0
+
+No changes are required for 1.0 callers. To release independent Chat
+choices, completed tool arguments and Anthropic blocks, pass
+`{mode:"progressive", progressiveParts:true}` to the SDK stream.
+Track each part by kind, index and toolIndex when present. Use its own
+sequence counter. Order of first delivery can differ from provider order.
+Use `collectTelemetryStream` when only complete operations are acceptable.
+
+Previously released deltas cannot be revoked. A late failure still yields
+a terminal error with delivery set to partial. Disable the option and use
+atomic mode for new calls before reverting to 1.0.0. Drain or cancel active
+streams before changing versions. Registry comparison remains pinned to
+0.5.2. See the [SDK contract](../sdk/public-api.md#independent-delivery-in-11).
+
+## 1.0.0
+
+Three contracts change from the local 0.11.0 development package. The
+registry comparison remains pinned to 0.5.2. The six imports, Node floor,
+default detectors, report counters and metadata-only default stay unchanged.
+
+1. Replace input-type annotations for sanitized values with `Redacted<T>`.
+   Narrow dynamic policy results. Keep the original response from `run`
+   separate from telemetry.
+2. Preserve old markers with `migrateV0Policy(oldOptions)` before creating
+   a profile. Rebuild profiles from their original configuration. An
+   unversioned omit now fails closed. To opt into removal, review the
+   target and set `policyVersion: 1` with `action: "omit"`. Array positions
+   compact after matching. Check omitted tool roots before reading value.
+3. Replace buffered with atomic and rolling with progressive. Consume
+   part-start, part-delta and part-end by reference. Never append a tail
+   from complete. Read delivery on error. Old mode strings are rejected.
+
+```ts
+// Before
+const oldOptions = {scopes: {system: {action: "omit"}}} as const;
+// After, retaining the v0 marker
+const redaction = migrateV0Policy(oldOptions);
+const sdk = createTelemetryRedactor({adapter:"openai-compatible",redaction});
+const result = await collectTelemetryStream(sdk.stream(events,{mode:"atomic"}));
+if (result.type === "complete") consume(result.parts);
+```
+
+For rollback, drain or cancel v1 streams and restore the saved 0.11.0
+package, lockfile, original policies and consumer together for new calls.
+Never switch event protocols within a stream. Removed data cannot be
+recovered from the telemetry projection. Do not retain raw inputs for rollback.
+
+## 0.11.0
+
+Existing helpers keep their defaults. The factory now includes `stream`.
+Add that method to handwritten TelemetryRedactor test doubles. For an
+existing event feed, replace separate per-event calls with
+`redactor.stream(events)` for a single omission report or explicitly select
+`{ mode: "buffered" }` for supported content. Check terminal event type
+before using parts. Never concatenate different choice or tool indexes.
+
+[Rolling mode](../sdk/public-api.md#provider-streams) can release prefixes
+before a later failure. Prefer buffered mode for all-or-nothing delivery.
+Disable stream content before rolling back to local 0.10.0. The published
+compatibility baseline remains 0.5.2.
+
+## 0.10.0
+
+Existing `withRedactedTelemetry({ adapter, request, response })` calls keep
+their metadata defaults. Opt in with `extractMetadata: true` or use
+`createTelemetryRedactor({ adapter }).redact({ request, response })`.
+For equivalent manual metadata control set `extractMetadata: false` on the
+factory. Move signals and report context to individual calls.
+
+When switching to [run](../sdk/public-api.md#reusable-redactors), remove the
+separate model invocation. The returned response is raw application data.
+Pass only `redaction.telemetry` to `applyRedactionMetadata`. See the
+[example](../../examples/telemetry-redactor.ts). Roll back to the one-shot
+helper and caller-owned span writes before restoring local 0.9.0. The
+registry compatibility baseline remains 0.5.2.
+
+## 0.9.0
+
+Add `"openai-responses"` to exhaustive switches on `RedactedTelemetryAdapter`.
+Use this adapter for Responses item arrays. Keep `"openai-compatible"` for
+Chat Completions and generic input. Previously, a generic input array was
+one input boundary. With the new explicit selection, a developer message
+uses system policy and each function call parses its own JSON arguments.
+Review field rules relative to each part or arguments root before switching.
+
+The new helpers are available from the package root and `/openai-compatible`.
+See [the example](../../examples/openai-responses.ts) and
+[accepted shapes](../adapters/openai-compatible-shape.md#responses-projections).
+Default detectors, replacement tokens and existing adapter selection are unchanged.
+For rollback disable Responses content export before returning to local 0.8.0.
+The published compatibility baseline remains 0.5.2.
+
+## 0.8.0
+
+The four default detectors and existing text tokens stay unchanged. The
+new optional detector names and fixed structural reasons expand the
+`BuiltInDetectorName` and `RedactionReason` unions. Update exhaustive switches.
+Profiles and inline options accept field rules and scope policies. See the
+public API and `examples/structural-policy.ts` for the matching boundaries.
+
+Previously, a numeric tool field was always typed as a number. A whole-field
+rule can now replace it with a string marker. JSON and provider helper
+results retain the inferred input shape for statically plain options.
+Structural policies and broadly annotated options or profiles now return an
+`unknown` success value. Narrow this value before use, or use `satisfies
+RedactionOptions` instead of a broad annotation for a plain configuration.
+Array accessors and sparse arrays fail closed. No raw input should be used
+as a fallback. Rolling streams reject new detectors and structural policies.
+Use final-flush text for optional detectors and adapters for scoped policies.
+
+To roll back, remove new options and restore the previous local 0.7.0 build
+and lockfile. Disable exports relying on structural rules first. Registry
+compatibility remains pinned to the latest published baseline, 0.5.2.
+
+## 0.7.0
+
+Built-in and profile-backed redaction now reuse validated detector plans.
+Inline operations capture custom detector methods at the first detector pass
+and use those methods for the rest of the traversal, including both sides of
+an SDK call. Previously, a detector edited during traversal could change the
+next field. Supply a fresh configuration on the next operation to change
+policy. Profiles still capture methods at creation. Caller-owned detector
+state remains the caller's responsibility.
+
+No export, default detector, replacement token or limit changes are required.
+The 0.6.0 changes below also apply when upgrading from the last published
+baseline, 0.5.2. To roll back locally, restore the prior 0.6.0 build and
+lockfile. Registry users can pin 0.5.2 with the accounting caveats below.
+
+## 0.6.0
+
+Each operation now charges detector candidates before resolving overlaps.
+A request and its response share one budget, including nested tool arguments.
+For example, two fields with two same-start candidates each used to fit a
+limit of three when each field produced one replacement. Now the second
+field fails with `max_total_detections_exceeded` before replacement. The
+failure report counts only completed replacements, so counts on failed
+traversals may be lower. Review overlapping detectors before adjusting limits.
+Rolling streams also charge every candidate across flushes.
+
+The SDK gives `onReport` independent snapshots. Previously, editing callback
+arguments could change the returned result. Apply caller-specific changes
+to a local copy instead. Throwing SDK option accessors now produce structured
+failures even after an asynchronous boundary. Public exports, types, default
+detectors and replacement tokens are unchanged.
+
+To roll back, pin 0.5.2 and restore the previous lockfile. This restores
+the earlier accounting and shared callback references.
+
 ## 0.5.2
 
 The default OpenTelemetry GenAI mapping provenance now pins upstream commit

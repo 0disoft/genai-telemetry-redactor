@@ -37,6 +37,19 @@ demonstrate what categories are tested without becoming a sensitive-data dump.
   reconstruction cannot regress to repeated whole-payload copying.
 - Keep fuzz fixtures synthetic and compatible with the fixture safety policy.
 
+## Quantitative regression check
+
+Run `pnpm run detector-quality` to evaluate the eight built-ins independently
+on 34 synthetic samples. Compare exact UTF-16 spans within each sample.
+A duplicate prediction adds a false positive. A missed range adds a false
+negative. Each category must retain precision, recall and F1 of 1 on these
+fixtures. Verify replacement output and counts separately. Two mixed-detector
+cases cover a same-start overlap and a different-start overlap. Exactly one
+must block content. Only aggregate metrics are printed.
+
+These small regression fixtures do not estimate production accuracy or a
+real-world content suppression rate.
+
 ## Output Assertions
 
 Tests should assert that raw sample values do not appear anywhere in redacted

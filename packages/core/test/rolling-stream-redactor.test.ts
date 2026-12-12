@@ -212,6 +212,21 @@ describe("createBuiltInRollingTextStreamRedactor", () => {
     }
   });
 
+  it("invalidates a retained-only push when close overlaps", async () => {
+    const stream = createBuiltInRollingTextStreamRedactor();
+    const [first, second] = await Promise.all([
+      stream.push("pending"),
+      stream.close(),
+    ]);
+    for (const result of [first, second]) {
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "stream_operation_in_progress" },
+      });
+      expect(result).not.toHaveProperty("value");
+    }
+  });
+
   it("keeps terminal close semantics", async () => {
     const stream = createBuiltInRollingTextStreamRedactor();
     const firstClose = await stream.close();

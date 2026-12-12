@@ -1,8 +1,15 @@
+import { toolStreamBenchmark } from "./tool-stream-benchmark.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 
+import { createRedactionProfile } from "../packages/core/src/redaction-profile.js";
+import {
+  createTelemetryRedactor,
+  collectTelemetryStream,
+  withRedactedTelemetry,
+} from "../packages/sdk/src/index.js";
 import { redactJsonLike } from "../packages/core/src/redact-json-like.js";
 import { redactText } from "../packages/core/src/redact-text.js";
 import { createBuiltInRollingTextStreamRedactor } from "../packages/core/src/rolling-stream-redactor.js";
@@ -28,6 +35,8 @@ export type PerformanceCaseResult = {
   medianMs: number;
   p95Ms: number;
   maxMs: number;
+  peakHeapGrowthBytes?: number;
+  openPartsHeapDeltaBytes?: number;
 };
 
 export type PerformanceResult = {
@@ -140,7 +149,9 @@ export function resolvePerformanceOutputPath(
     normalizedArguments[0] !== "--output" ||
     !normalizedArguments[1]
   ) {
-    throw new Error("usage: performance [--output artifacts/<file>.json]");
+    throw new Error(
+      "usage: performance [--output|--compare artifacts/<file>.json]",
+    );
   }
 
   const artifactRoot = path.resolve(root, ARTIFACT_DIRECTORY);
@@ -156,6 +167,45 @@ export function resolvePerformanceOutputPath(
     throw new Error("performance output must be a JSON file under artifacts/");
   }
   return outputPath;
+}
+
+// Review-only comparison. Timing noise and GC make a single run unsuitable
+// for automatically replacing a reviewed absolute CI budget.
+export function comparePerformance(
+  current: PerformanceResult,
+  previous: PerformanceResult,
+) {
+  if (
+    previous?.schemaVersion !== RESULT_SCHEMA ||
+    !previous.cases ||
+    previous.environment?.nodeVersion !== current.environment.nodeVersion ||
+    previous.environment.platform !== current.environment.platform ||
+    previous.environment.arch !== current.environment.arch
+  )
+    throw Error(
+      "Performance samples require the same Node version, platform and architecture",
+    );
+  const changes: Record<string, { medianPercent: number; p95Percent: number }> =
+    {};
+  for (const [name, sample] of Object.entries(current.cases)) {
+    const prior = previous.cases[name];
+    if (
+      !prior ||
+      prior.iterations !== sample.iterations ||
+      !Number.isFinite(prior.medianMs) ||
+      prior.medianMs <= 0 ||
+      !Number.isFinite(prior.p95Ms) ||
+      prior.p95Ms <= 0
+    )
+      throw Error("Incompatible sample for " + name);
+    changes[name] = {
+      medianPercent: roundMilliseconds(
+        100 * (sample.medianMs / prior.medianMs - 1),
+      ),
+      p95Percent: roundMilliseconds(100 * (sample.p95Ms / prior.p95Ms - 1)),
+    };
+  }
+  return changes;
 }
 
 async function runPerformanceCheck(): Promise<void> {
@@ -179,20 +229,63 @@ async function runPerformanceCheck(): Promise<void> {
     }
 
     const samples: number[] = [];
+    const initialHeap = process.memoryUsage().heapUsed;
+    let peakHeapGrowthBytes = 0;
     for (let iteration = 0; iteration < iterations; iteration += 1) {
       samples.push(await operation());
+      peakHeapGrowthBytes = Math.max(
+        peakHeapGrowthBytes,
+        process.memoryUsage().heapUsed - initialHeap,
+      );
+    }
+    // Keep forced collections entirely outside the latency samples.
+    let openPartsHeapDeltaBytes: number | undefined;
+    if (
+      caseName === "tools_incremental_total" ||
+      caseName === "tools_buffered_total"
+    ) {
+      const gc = global.gc;
+      if (!gc) throw Error("Tool heap sampling requires Node --expose-gc");
+      const deltas: number[] = [];
+      for (let n = 0; n < 5; n++) {
+        gc();
+        const before = process.memoryUsage().heapUsed;
+        await operation(() => {
+          gc();
+          deltas.push(process.memoryUsage().heapUsed - before);
+        });
+      }
+      openPartsHeapDeltaBytes = percentile(deltas, 50);
     }
     results[caseName] = {
+      ...(openPartsHeapDeltaBytes === undefined
+        ? {}
+        : { openPartsHeapDeltaBytes }),
       iterations,
       medianMs: roundMilliseconds(percentile(samples, 50)),
       p95Ms: roundMilliseconds(percentile(samples, 95)),
       maxMs: roundMilliseconds(Math.max(...samples)),
+      peakHeapGrowthBytes,
     };
   }
 
   const result = createPerformanceResult(results);
   const serializedResult = `${JSON.stringify(result, null, 2)}\n`;
-  const outputPath = resolvePerformanceOutputPath(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  if (args[0] === "--") args.shift();
+  const compare = args[0] === "--compare";
+  const artifact = resolvePerformanceOutputPath(
+    compare ? ["--output", ...args.slice(1)] : args,
+  );
+  if (compare && artifact) {
+    const previous = JSON.parse(
+      await readFile(artifact, "utf8"),
+    ) as PerformanceResult;
+    process.stderr.write(
+      JSON.stringify(comparePerformance(result, previous), null, 2) + "\n",
+    );
+  }
+  const outputPath = compare ? null : artifact;
   if (outputPath) {
     await mkdir(path.dirname(outputPath), { recursive: true });
     await writeFile(outputPath, serializedResult, "utf8");
@@ -226,8 +319,131 @@ function normalizedPositiveInteger(value: string | undefined): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-function benchmarkOperation(caseName: string): () => Promise<number> {
+function measured(
+  operation: () => Promise<{
+    ok: boolean;
+    report: { totalRedactions: number };
+  }>,
+  count: number,
+) {
+  return async () => {
+    const start = performance.now();
+    const result = await operation();
+    const elapsed = performance.now() - start;
+    if (!result.ok || result.report.totalRedactions !== count)
+      throw Error("Unexpected benchmark result");
+    return elapsed;
+  };
+}
+
+function benchmarkOperation(
+  caseName: string,
+): (sampleOpen?: () => void) => Promise<number> {
   switch (caseName) {
+    case "profile_reuse_100": {
+      const creation = createRedactionProfile({});
+      if (!creation.ok) throw Error("Invalid benchmark profile");
+      const options = { profile: creation.value };
+      return async () => {
+        const start = performance.now();
+        for (let i = 0; i < 100; i++) {
+          const result = await redactText("person@example.invalid", options);
+          if (!result.ok || result.value !== "[REDACTED:email]")
+            throw Error("Profile output drift");
+        }
+        return performance.now() - start;
+      };
+    }
+    case "policy_256_keys_500":
+    case "policy_omit_500": {
+      const dense = caseName === "policy_omit_500";
+      const input = Object.fromEntries(
+        Array.from({ length: 500 }, (_, i) => ["k" + i, i]),
+      );
+      const creation = createRedactionProfile({
+        policyVersion: 1,
+        fieldRules: dense
+          ? [{ path: ["*"], action: "omit" }]
+          : Array.from({ length: 256 }, (_, i) => ({
+              path: ["k" + (499 + i)],
+              action: "redact" as const,
+            })),
+      });
+      if (!creation.ok) throw Error("Invalid structural benchmark policy");
+      const options = { profile: creation.value };
+      return async () => {
+        const start = performance.now();
+        const result = await redactJsonLike(input, options);
+        const elapsed = performance.now() - start;
+        if (
+          !result.ok ||
+          !result.value ||
+          typeof result.value !== "object" ||
+          result.report.totalRedactions !== (dense ? 500 : 1) ||
+          (dense
+            ? Object.keys(result.value).length !== 0 ||
+              result.report.countsByReason.omitted !== 500
+            : !("k499" in result.value) ||
+              result.value.k499 !== "[REDACTED:field]" ||
+              result.report.countsByReason.field !== 1)
+        )
+          throw Error("Structural benchmark output mismatch");
+        return elapsed;
+      };
+    }
+    case "keys_500": {
+      const input = Object.fromEntries(
+        Array.from({ length: 500 }, (_, i) => ["field" + i, i]),
+      );
+      return measured(() => redactJsonLike(input), 0);
+    }
+    case "clean_text_16k": {
+      const input = "plain text here ".repeat(1024);
+      return measured(() => redactText(input), 0);
+    }
+    case "dense_text_512": {
+      const input = "a@example.invalid ".repeat(512);
+      return measured(() => redactText(input), 512);
+    }
+    case "openai_roundtrip":
+    case "anthropic_roundtrip": {
+      const text = "person@example.invalid";
+      const messages = [{ role: "user", content: text }];
+      return measured(
+        () =>
+          caseName === "openai_roundtrip"
+            ? withRedactedTelemetry({
+                adapter: "openai-compatible",
+                request: { messages },
+                response: { choices: [{ text }] },
+              })
+            : withRedactedTelemetry({
+                adapter: "anthropic-messages",
+                request: { messages },
+                response: { content: [{ type: "text", text }] },
+              }),
+        2,
+      );
+    }
+    case "async_detector_50": {
+      const input = Array.from({ length: 50 }, () => "sample");
+      const detector = {
+        id: "benchmark:async",
+        reasons: ["custom:sample"] as const,
+        async detect() {
+          await Promise.resolve();
+          return [{ start: 0, end: 6, reason: "custom:sample" as const }];
+        },
+      };
+      return measured(
+        () =>
+          redactJsonLike(input, {
+            builtInDetectors: false,
+            detectors: [detector],
+          }),
+        50,
+      );
+    }
     case "text_16k": {
       const chunk =
         "contact user@example.invalid through https://service.example.invalid/path for synthetic telemetry ";
@@ -274,6 +490,44 @@ function benchmarkOperation(caseName: string): () => Promise<number> {
           );
         }
         return durationMs;
+      };
+    }
+    case "tools_incremental_total":
+    case "tools_buffered_total":
+    case "tools_incremental_seal":
+    case "tools_buffered_seal":
+      return toolStreamBenchmark(
+        caseName.startsWith("tools_incremental"),
+        caseName.endsWith("_seal"),
+      );
+    case "provider_stream_128": {
+      const sdk = createTelemetryRedactor({ adapter: "openai-compatible" });
+      async function* feed() {
+        for (let i = 0; i < 128; i++) {
+          yield {
+            choices: [
+              {
+                index: 0,
+                delta: { content: i % 2 ? "example.invalid " : "contact a@" },
+              },
+            ],
+          };
+        }
+        yield { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] };
+      }
+      return async () => {
+        const start = performance.now();
+        const event = await collectTelemetryStream(
+          sdk.stream(feed(), { mode: "atomic" }),
+        );
+        if (
+          event.type !== "complete" ||
+          event.report.totalRedactions !== 64 ||
+          event.parts.length !== 1 ||
+          event.parts[0]?.content !== "contact [REDACTED:email] ".repeat(64)
+        )
+          throw Error("provider_stream_128 output mismatch");
+        return performance.now() - start;
       };
     }
     case "rolling_stream_16k": {

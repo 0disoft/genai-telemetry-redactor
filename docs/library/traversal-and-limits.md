@@ -22,7 +22,7 @@ instead of being coerced into `{}`.
 - Maximum array length: configurable through `maxArrayLength`.
 - Maximum total node count per JSON-like traversal: configurable through
   `maxTotalNodes`.
-- Maximum total redaction count per operation: configurable through
+- Maximum total detector candidate count per operation: configurable through
   `maxTotalDetections`.
 - Maximum detector count per text value or key check: configurable through
   `maxDetectors`.
@@ -51,7 +51,8 @@ a denial-of-service amplifier:
 - `maxTotalStringLength`: 1,000,000 UTF-16 code units.
 - `maxTotalNodes`: 10,000 visited nodes.
 - `maxTotalDetections`: 10,000 detector-returned detections before overlap
-  resolution.
+  resolution. The remaining allowance is checked before replacing each
+  string. Reports count completed replacements, including on failure.
 - `maxDetectorRuns`: 50,000 detector executions.
 
 `redactText` uses `maxDetectors` to cap how many detectors may run for a single
@@ -85,6 +86,14 @@ Inline operation options snapshot detector arrays, built-in selection, limits,
 replacement policy, and abort signal at operation start. Mutating the caller's
 option collections after dispatch does not change an in-flight operation.
 
+A profile reuses its validated detector plan across operations. Inline calls
+resolve detector methods once at first use per operation. The plan holds no
+payloads, timers, cancellation signals or counters. Each regex scan has a
+fresh cursor. Only internal built-ins without a caller signal or per-detector
+timeout may skip asynchronous dispatch. Total deadlines, UTF-16 boundaries,
+candidate limits and overlap checks still apply. Custom detectors always receive a fresh signal and output validation.
+A cancellation race is only needed with a caller signal or a deadline.
+
 Traversal enumerates own keys and enforces the object-key limit before reading
 property values. Symbol keys, accessors, non-enumerable properties, and unsafe
 `__proto__` handling fail closed; an own enumerable `__proto__` data property is
@@ -95,6 +104,29 @@ adapter. Core `redactToolArguments` continues to accept already parsed JSON-like
 values. Malformed strings fail closed with `malformed_tool_arguments`, and
 duplicate object keys fail closed with `unsupported_json_like`; neither path
 returns a partially inspected argument payload.
+
+## Structural traversal
+
+A suppressed subtree still consumes node and string budgets and undergoes
+depth, shape, array, key count, cycle and cancellation checks. Its descendants
+do not generate detector calls. Array elements must be enumerable own data
+properties. References reached with pending path rules are traversed separately
+to avoid reusing another path's decisions. Unrestricted references still reuse
+their completed clones. Warning paths use ordinals only.
+
+### Path indexes in 1.4
+
+Profiles prepare a path index once. Traversal follows both the exact
+segment and one wildcard edge, preserving the distinction between a
+numeric index and a string key. The outermost replacement stops further
+policy matching on that branch. At equal depth, omit wins over mask and
+mask wins over redact. Each successful replacement contributes one count
+after validation. Structural checks still apply to suppressed descendants.
+
+The index holds configuration only. Its lifetime follows the frozen rule
+snapshot. Every operation owns its own traversal state, limits and report.
+Changing inline options affects subsequent calls without changing existing
+profiles. Explicit policy analysis is separate from payload traversal.
 
 ## Safety Rules
 

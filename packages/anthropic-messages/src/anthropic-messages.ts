@@ -1,3 +1,4 @@
+import type { Redacted } from "../../core/src/types.js";
 import {
   cloneRecord,
   invalidRecordPath,
@@ -18,18 +19,25 @@ import {
   ARRAY_LIMIT_EXCEEDED,
   dataEntries,
 } from "../../core/src/data-array.js";
+import { ExecutionBudget } from "../../core/src/execution-budget.js";
 import {
-  redactJsonLike,
-  redactText,
-  redactToolArguments,
+  OMITTED,
+  redactJsonLikeWithBudget,
+} from "../../core/src/redact-json-like.js";
+import {
+  type ContentScope,
   type RedactionOptions,
-  type RedactionReport,
   type RedactionResult,
   type RedactionWarning,
 } from "../../core/src/index.js";
-import { resolveRedactionOperationOptions } from "../../core/src/redaction-profile.js";
+import {
+  resolveRedactionOperationOptions,
+  type ShapePreservingOptions,
+} from "../../core/src/redaction-profile.js";
 import {
   createRedactionReportAccumulator,
+  stepSuccess,
+  type StepResult,
   type RedactionReportAccumulator,
 } from "../../core/src/report.js";
 import type { AnthropicMessagesOptions } from "./types.js";
@@ -39,25 +47,11 @@ type ContentBoundary = "request" | "response";
 
 type AdapterState = {
   redaction: RedactionOptions;
-  totalDeadlineEpochMs: number | undefined;
-  maxTotalDetections: number;
-  maxDetectorRuns: number;
-  maxTotalNodes: number;
-  maxTotalStringLength: number;
-  totalDetections: number;
-  detectorRuns: number;
-  totalNodes: number;
-  totalStringLength: number;
-  detectorCount: number;
+  budget: ExecutionBudget;
   redactToolNames: boolean;
   reportAccumulator: RedactionReportAccumulator;
   warnings: RedactionWarning[];
 };
-
-const DEFAULT_MAX_TOTAL_DETECTIONS = 10_000;
-const DEFAULT_MAX_DETECTOR_RUNS = 50_000;
-const DEFAULT_MAX_TOTAL_NODES = 10_000;
-const DEFAULT_MAX_TOTAL_STRING_LENGTH = 1_000_000;
 
 const REQUEST_KEYS = new Set([
   "max_tokens",
@@ -93,11 +87,27 @@ const TOOL_RESULT_BLOCK_KEYS = new Set([
   "type",
 ]);
 
+export function redactAnthropicMessagesRequest<T>(
+  input: T,
+  options?: ShapePreservingOptions & { redactToolNames?: boolean },
+): Promise<RedactionResult<Redacted<T>>>;
+export function redactAnthropicMessagesRequest<T>(
+  input: T,
+  options?: AnthropicMessagesOptions,
+): Promise<RedactionResult<unknown>>;
 export async function redactAnthropicMessagesRequest<T>(
   input: T,
   options: AnthropicMessagesOptions = {},
-): Promise<RedactionResult<T>> {
-  const stateResult = createAdapterState(options);
+): Promise<RedactionResult<unknown>> {
+  return redactAnthropicMessagesRequestWithBudget(input, options);
+}
+
+export async function redactAnthropicMessagesRequestWithBudget(
+  input: unknown,
+  options: AnthropicMessagesOptions,
+  budget?: ExecutionBudget,
+): Promise<RedactionResult<unknown>> {
+  const stateResult = createAdapterState(options, budget);
   if (!stateResult.ok) {
     return stateResult.failure;
   }
@@ -131,7 +141,8 @@ export async function redactAnthropicMessagesRequest<T>(
       if (!system.ok) {
         return system;
       }
-      cloned.system = system.value;
+      if (system.value === OMITTED) delete cloned.system;
+      else cloned.system = system.value;
     }
 
     for (const key of [
@@ -150,7 +161,7 @@ export async function redactAnthropicMessagesRequest<T>(
       cloned[key] = structured.value;
     }
 
-    return finishPayload(cloned as T, state);
+    return finishPayload(cloned, state);
   } catch (error) {
     if (error === ARRAY_LIMIT_EXCEEDED) {
       const code = "max_array_length_exceeded";
@@ -165,11 +176,27 @@ export async function redactAnthropicMessagesRequest<T>(
   }
 }
 
+export function redactAnthropicMessagesResponse<T>(
+  input: T,
+  options?: ShapePreservingOptions & { redactToolNames?: boolean },
+): Promise<RedactionResult<Redacted<T>>>;
+export function redactAnthropicMessagesResponse<T>(
+  input: T,
+  options?: AnthropicMessagesOptions,
+): Promise<RedactionResult<unknown>>;
 export async function redactAnthropicMessagesResponse<T>(
   input: T,
   options: AnthropicMessagesOptions = {},
-): Promise<RedactionResult<T>> {
-  const stateResult = createAdapterState(options);
+): Promise<RedactionResult<unknown>> {
+  return redactAnthropicMessagesResponseWithBudget(input, options);
+}
+
+export async function redactAnthropicMessagesResponseWithBudget(
+  input: unknown,
+  options: AnthropicMessagesOptions,
+  budget?: ExecutionBudget,
+): Promise<RedactionResult<unknown>> {
+  const stateResult = createAdapterState(options, budget);
   if (!stateResult.ok) {
     return stateResult.failure;
   }
@@ -219,7 +246,7 @@ export async function redactAnthropicMessagesResponse<T>(
       cloned.usage = usage.value;
     }
 
-    return finishPayload(cloned as T, state);
+    return finishPayload(cloned, state);
   } catch (error) {
     if (error === ARRAY_LIMIT_EXCEEDED) {
       const code = "max_array_length_exceeded";
@@ -237,17 +264,17 @@ export async function redactAnthropicMessagesResponse<T>(
 async function redactSystem(
   value: unknown,
   state: AdapterState,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   if (typeof value === "string") {
-    return redactString(value, state, "$.system");
+    return redactString(value, state, "$.system", "system");
   }
-  return redactTextBlocks(value, state, "$.system");
+  return redactTextBlocks(value, state, "$.system", "system");
 }
 
 async function redactMessages(
   value: unknown,
   state: AdapterState,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   if (!Array.isArray(value)) {
     return unsupportedShape(state, "$.messages");
   }
@@ -275,7 +302,7 @@ async function redactMessages(
     const message = cloneRecord(candidate);
     const content =
       typeof message.content === "string"
-        ? await redactString(message.content, state, `${path}.content`)
+        ? await redactString(message.content, state, `${path}.content`, "input")
         : await redactContentBlocks(
             message.content,
             state,
@@ -286,11 +313,12 @@ async function redactMessages(
     if (!content.ok) {
       return content;
     }
+    if (content.value === OMITTED) continue;
     message.content = content.value;
     messages.push(message);
   }
 
-  return success(messages, state);
+  return stepSuccess(messages);
 }
 
 async function redactContentBlocks(
@@ -299,7 +327,7 @@ async function redactContentBlocks(
   path: string,
   role: MessageRole,
   boundary: ContentBoundary,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   if (!Array.isArray(value)) {
     return unsupportedShape(state, path);
   }
@@ -316,11 +344,16 @@ async function redactContentBlocks(
 
     switch (Object.getOwnPropertyDescriptor(candidate, "type")?.value) {
       case "text": {
-        const text = await redactTextBlock(candidate, state, blockPath);
+        const text = await redactTextBlock(
+          candidate,
+          state,
+          blockPath,
+          boundary === "response" ? "output" : "input",
+        );
         if (!text.ok) {
           return text;
         }
-        blocks.push(text.value);
+        if (text.value !== OMITTED) blocks.push(text.value);
         break;
       }
       case "tool_use": {
@@ -331,7 +364,7 @@ async function redactContentBlocks(
         if (!toolUse.ok) {
           return toolUse;
         }
-        blocks.push(toolUse.value);
+        if (toolUse.value !== OMITTED) blocks.push(toolUse.value);
         break;
       }
       case "tool_result": {
@@ -346,7 +379,7 @@ async function redactContentBlocks(
         if (!toolResult.ok) {
           return toolResult;
         }
-        blocks.push(toolResult.value);
+        if (toolResult.value !== OMITTED) blocks.push(toolResult.value);
         break;
       }
       default:
@@ -354,14 +387,15 @@ async function redactContentBlocks(
     }
   }
 
-  return success(blocks, state);
+  return stepSuccess(blocks);
 }
 
 async function redactTextBlocks(
   value: unknown,
   state: AdapterState,
   path: string,
-): Promise<RedactionResult<unknown>> {
+  scope: ContentScope,
+): Promise<StepResult<unknown>> {
   if (!Array.isArray(value)) {
     return unsupportedShape(state, path);
   }
@@ -377,20 +411,28 @@ async function redactTextBlocks(
     ) {
       return unsupportedShape(state, `${path}[${index}]`);
     }
-    const result = await redactTextBlock(candidate, state, `${path}[${index}]`);
+    const result = await redactTextBlock(
+      candidate,
+      state,
+      `${path}[${index}]`,
+      scope,
+    );
     if (!result.ok) {
       return result;
     }
-    blocks.push(result.value);
+    if (result.value !== OMITTED) blocks.push(result.value);
   }
-  return success(blocks, state);
+  return stepSuccess(
+    state.redaction.scopes?.[scope]?.action === "omit" ? OMITTED : blocks,
+  );
 }
 
 async function redactTextBlock(
   value: MutableRecord,
   state: AdapterState,
   path: string,
-): Promise<RedactionResult<unknown>> {
+  scope: ContentScope,
+): Promise<StepResult<unknown>> {
   const keyResult = validateAllowedKeys(value, TEXT_BLOCK_KEYS, state, path);
   if (!keyResult.ok) {
     return keyResult;
@@ -400,19 +442,20 @@ async function redactTextBlock(
   }
 
   const block = cloneRecord(value);
-  const text = await redactString(value.text, state, `${path}.text`);
+  const text = await redactString(value.text, state, `${path}.text`, scope);
   if (!text.ok) {
     return text;
   }
+  if (text.value === OMITTED) return text;
   block.text = text.value;
-  return success(block, state);
+  return stepSuccess(block);
 }
 
 async function redactToolUseBlock(
   value: MutableRecord,
   state: AdapterState,
   path: string,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   const keyResult = validateAllowedKeys(
     value,
     TOOL_USE_BLOCK_KEYS,
@@ -440,23 +483,27 @@ async function redactToolUseBlock(
     block.name = name.value;
   }
 
-  const input = await redactToolArguments(
+  const input = await redactJsonLikeWithBudget(
     value.input,
-    redactionForCurrentBudget(state),
+    state.redaction,
+    state.budget,
+    "$",
+    "tool_arguments",
   );
   if (!input.ok) {
     return failureFromResult(input, state);
   }
-  recordCoreReport(state, input.report);
+  state.reportAccumulator.add(input.report);
+  if (input.value === OMITTED) return stepSuccess(OMITTED);
   block.input = input.value;
-  return success(block, state);
+  return stepSuccess(block);
 }
 
 async function redactToolResultBlock(
   value: MutableRecord,
   state: AdapterState,
   path: string,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   const keyResult = validateAllowedKeys(
     value,
     TOOL_RESULT_BLOCK_KEYS,
@@ -478,72 +525,70 @@ async function redactToolResultBlock(
   if ("content" in value) {
     const content =
       typeof value.content === "string"
-        ? await redactString(value.content, state, `${path}.content`)
-        : await redactTextBlocks(value.content, state, `${path}.content`);
+        ? await redactString(
+            value.content,
+            state,
+            `${path}.content`,
+            "tool_result",
+          )
+        : await redactTextBlocks(
+            value.content,
+            state,
+            `${path}.content`,
+            "tool_result",
+          );
     if (!content.ok) {
       return content;
     }
+    if (content.value === OMITTED) return content;
     block.content = content.value;
   }
-  return success(block, state);
+  return stepSuccess(block);
 }
 
 async function redactStructured(
   value: unknown,
   state: AdapterState,
   path: string,
-): Promise<RedactionResult<unknown>> {
+): Promise<StepResult<unknown>> {
   if (!Array.isArray(value) && !isRecord(value)) {
     return unsupportedShape(state, path);
   }
-  const result = await redactJsonLike(value, redactionForCurrentBudget(state));
+  const result = await redactJsonLikeWithBudget(
+    value,
+    state.redaction,
+    state.budget,
+  );
   if (!result.ok) {
     return failureFromResult(result, state);
   }
-  recordCoreReport(state, result.report);
-  return success(result.value, state);
+  state.reportAccumulator.add(result.report);
+  return stepSuccess(result.value);
 }
 
 async function redactString(
   value: string,
   state: AdapterState,
   path: string,
-): Promise<RedactionResult<unknown>> {
-  if (state.totalNodes + 1 > state.maxTotalNodes) {
-    state.warnings.push({ code: "max_total_nodes_exceeded", path });
-    return createFailure(
-      state,
-      "max_total_nodes_exceeded",
-      "Node count exceeded the configured redaction limit.",
-    );
-  }
-  if (state.totalStringLength + value.length > state.maxTotalStringLength) {
-    state.warnings.push({ code: "max_total_string_length_exceeded", path });
-    return createFailure(
-      state,
-      "max_total_string_length_exceeded",
-      "Total string length exceeded the configured redaction limit.",
-    );
-  }
-  if (state.detectorRuns + state.detectorCount > state.maxDetectorRuns) {
-    state.warnings.push({ code: "max_detector_runs_exceeded", path });
-    return createFailure(
-      state,
-      "max_detector_runs_exceeded",
-      "Detector execution count exceeded the configured redaction limit.",
-    );
-  }
-
-  const result = await redactText(value, redactionForCurrentBudget(state));
+  scope?: ContentScope,
+): Promise<StepResult<unknown>> {
+  const result = await redactJsonLikeWithBudget(
+    value,
+    state.redaction,
+    state.budget,
+    path,
+    scope,
+  );
   if (!result.ok) {
     return failureFromResult(result, state);
   }
-  recordCoreReport(state, result.report);
-  return success(result.value, state);
+  state.reportAccumulator.add(result.report);
+  return stepSuccess(result.value);
 }
 
 function createAdapterState(
   options: AnthropicMessagesOptions,
+  budget?: ExecutionBudget,
 ):
   | { ok: true; value: AdapterState }
   | { ok: false; failure: RedactionResult<never> } {
@@ -565,21 +610,7 @@ function createAdapterState(
       ok: true,
       value: {
         redaction,
-        totalDeadlineEpochMs: totalDeadlineFromOptions(redaction),
-        maxTotalDetections:
-          redaction.limits?.maxTotalDetections ?? DEFAULT_MAX_TOTAL_DETECTIONS,
-        maxDetectorRuns:
-          redaction.limits?.maxDetectorRuns ?? DEFAULT_MAX_DETECTOR_RUNS,
-        maxTotalNodes:
-          redaction.limits?.maxTotalNodes ?? DEFAULT_MAX_TOTAL_NODES,
-        maxTotalStringLength:
-          redaction.limits?.maxTotalStringLength ??
-          DEFAULT_MAX_TOTAL_STRING_LENGTH,
-        totalDetections: 0,
-        detectorRuns: 0,
-        totalNodes: 0,
-        totalStringLength: 0,
-        detectorCount: detectorCount(redaction),
+        budget: budget ?? new ExecutionBudget(redaction),
         redactToolNames,
         reportAccumulator: createRedactionReportAccumulator(),
         warnings: [],
@@ -593,16 +624,7 @@ function createAdapterState(
 function invalidAdapterOptions<T>(): RedactionResult<T> {
   const state: AdapterState = {
     redaction: {},
-    totalDeadlineEpochMs: undefined,
-    maxTotalDetections: DEFAULT_MAX_TOTAL_DETECTIONS,
-    maxDetectorRuns: DEFAULT_MAX_DETECTOR_RUNS,
-    maxTotalNodes: DEFAULT_MAX_TOTAL_NODES,
-    maxTotalStringLength: DEFAULT_MAX_TOTAL_STRING_LENGTH,
-    totalDetections: 0,
-    detectorRuns: 0,
-    totalNodes: 0,
-    totalStringLength: 0,
-    detectorCount: 4,
+    budget: new ExecutionBudget({}),
     redactToolNames: false,
     reportAccumulator: createRedactionReportAccumulator(),
     warnings: [{ code: "invalid_redaction_options" }],
@@ -612,56 +634,6 @@ function invalidAdapterOptions<T>(): RedactionResult<T> {
     "invalid_redaction_options",
     "Anthropic Messages redaction options are invalid.",
   );
-}
-
-function totalDeadlineFromOptions(options: RedactionOptions) {
-  const maxTotalDurationMs = options.limits?.maxTotalDurationMs;
-  return maxTotalDurationMs === undefined
-    ? undefined
-    : Date.now() + Math.max(0, maxTotalDurationMs);
-}
-
-function redactionForCurrentBudget(state: AdapterState): RedactionOptions {
-  return {
-    ...state.redaction,
-    limits: {
-      ...state.redaction.limits,
-      maxTotalDetections: Math.max(
-        0,
-        state.maxTotalDetections - state.totalDetections,
-      ),
-      maxDetectorRuns: Math.max(0, state.maxDetectorRuns - state.detectorRuns),
-      maxTotalNodes: Math.max(0, state.maxTotalNodes - state.totalNodes),
-      maxTotalStringLength: Math.max(
-        0,
-        state.maxTotalStringLength - state.totalStringLength,
-      ),
-      ...(state.totalDeadlineEpochMs === undefined
-        ? {}
-        : {
-            maxTotalDurationMs: Math.max(
-              0,
-              state.totalDeadlineEpochMs - Date.now(),
-            ),
-          }),
-    },
-  };
-}
-
-function recordCoreReport(state: AdapterState, report: RedactionReport) {
-  state.totalDetections += report.totalRedactions;
-  state.detectorRuns += report.timings?.detectorRuns ?? 0;
-  state.totalNodes += report.timings?.nodesVisited ?? 0;
-  state.totalStringLength += report.timings?.stringCodeUnits ?? 0;
-  state.reportAccumulator.add(report);
-}
-
-function detectorCount(options: RedactionOptions) {
-  const builtInCount =
-    options.builtInDetectors === false
-      ? 0
-      : (options.builtInDetectors?.length ?? 4);
-  return builtInCount + (options.detectors?.length ?? 0);
 }
 
 function validateRequestMetadata(record: MutableRecord) {
@@ -691,20 +663,16 @@ function validateAllowedKeys(
   allowedKeys: ReadonlySet<string>,
   state: AdapterState,
   path: string,
-): RedactionResult<void> {
+): StepResult<void> {
   const invalidPath = invalidRecordPath(record, allowedKeys, path);
   if (invalidPath !== undefined) return unsupportedShape(state, invalidPath);
-  return success(undefined, state);
+  return stepSuccess(undefined);
 }
 
 // Empty provider collections may never enter a core redaction pass.
 function finishPayload<T>(value: T, state: AdapterState): RedactionResult<T> {
   const aborted = state.redaction.signal?.aborted;
-  if (
-    aborted ||
-    (state.totalDeadlineEpochMs !== undefined &&
-      Date.now() >= state.totalDeadlineEpochMs)
-  ) {
+  if (aborted || state.budget.expired) {
     const code = aborted ? "redaction_aborted" : "max_total_duration_exceeded";
     state.warnings.push({ code });
     return createFailure(state, code, "Provider redaction was interrupted.");
@@ -712,10 +680,10 @@ function finishPayload<T>(value: T, state: AdapterState): RedactionResult<T> {
   return success(value, state);
 }
 
-function unsupportedShape<T>(
+function unsupportedShape(
   state: AdapterState,
   path = "$",
-): RedactionResult<T> {
+): Extract<RedactionResult<never>, { ok: false }> {
   state.warnings.push({ code: "unsupported_provider_shape", path });
   return createFailure(
     state,

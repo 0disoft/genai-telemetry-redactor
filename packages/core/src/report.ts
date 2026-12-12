@@ -1,10 +1,18 @@
 import type {
   RedactionReason,
+  RedactionResult,
   RedactionReport,
   RedactionTimings,
   RedactionWarning,
   SafeRedactionError,
 } from "./types.js";
+
+// Internal successes need no report snapshot until the public boundary.
+export type StepResult<T> =
+  { ok: true; value: T } | Extract<RedactionResult<never>, { ok: false }>;
+export function stepSuccess<T>(value: T): StepResult<T> {
+  return { ok: true, value };
+}
 
 export type ReportDelta = {
   status: "unchanged" | "redacted";
@@ -15,6 +23,7 @@ export type ReportDelta = {
 
 export type RedactionReportAccumulator = {
   add(report: RedactionReport): void;
+  addStructural(reason: "field" | "omitted"): void;
   addWarnings(warnings: readonly RedactionWarning[]): void;
   markFailed(): void;
   snapshot(): RedactionReport;
@@ -109,6 +118,10 @@ export function createRedactionReportAccumulator(): RedactionReportAccumulator {
   let failed = false;
 
   return {
+    addStructural(reason) {
+      totalRedactions++;
+      countsByReason[reason] = (countsByReason[reason] ?? 0) + 1;
+    },
     add(report) {
       if (report.status === "failed") {
         failed = true;

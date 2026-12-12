@@ -22,6 +22,11 @@ If a caller bypasses type checks and passes an unsafe custom reason directly to
 the default replacement policy, the default token falls back to `[REDACTED:custom]`
 instead of echoing the unsafe reason.
 
+Optional detector tokens use the same category format for `jwt`, `phone`,
+`payment_card` and `ip_address`. Structural decisions use fixed
+`[REDACTED:field]` and `[REDACTED:omitted]` markers independent of the
+text replacement callback. Neither includes keys or paths.
+
 ## Forbidden Defaults
 
 - Original value length.

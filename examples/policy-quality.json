@@ -1,0 +1,21 @@
+{
+  "policy": {
+    "policyVersion": 1,
+    "builtInDetectors": ["email"],
+    "fieldRules": [{ "path": ["private"], "action": "omit" }]
+  },
+  "baseline": { "policyVersion": 1, "builtInDetectors": ["email"] },
+  "comparisonLimits": { "maxChangedSamples": 1, "maxRemovedRedactions": 0 },
+  "samples": [
+    {
+      "input": "a@example.invalid",
+      "expectedOutput": "[REDACTED:email]",
+      "expectedRanges": [{ "start": 0, "end": 17, "reason": "email" }]
+    },
+    {
+      "input": { "private": 1, "count": 2 },
+      "expectedOutput": { "count": 2 },
+      "expectedOmissions": 1
+    }
+  ]
+}

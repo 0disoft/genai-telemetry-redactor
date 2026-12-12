@@ -1,8 +1,8 @@
 {
   "schemaVersion": "genai-telemetry-redactor/migration-baseline/v1",
   "package": "genai-telemetry-redactor",
-  "version": "0.5.2",
-  "previousVersion": "0.5.1",
+  "version": "1.9.0",
+  "previousVersion": "0.5.2",
   "contract": {
     "nodeEngine": ">=22.14.0",
     "packageExports": {
@@ -10,13 +10,13 @@
         "types": "./dist/src/index.d.ts",
         "default": "./dist/src/index.js"
       },
-      "./core": {
-        "types": "./dist/packages/core/src/index.d.ts",
-        "default": "./dist/packages/core/src/index.js"
-      },
       "./anthropic-messages": {
         "types": "./dist/packages/anthropic-messages/src/index.d.ts",
         "default": "./dist/packages/anthropic-messages/src/index.js"
+      },
+      "./core": {
+        "types": "./dist/packages/core/src/index.d.ts",
+        "default": "./dist/packages/core/src/index.js"
       },
       "./openai-compatible": {
         "types": "./dist/packages/openai-compatible/src/index.d.ts",
@@ -31,8 +31,8 @@
         "default": "./dist/packages/sdk/src/index.js"
       }
     },
-    "publicApiInventorySha256": "a4185f66dec1ed4d3056958b407d02b8ac2cc73736d830dc871a8254de894ce9",
-    "sdkApiInventorySha256": "7f22cafcda8f7cdb0d1546c5c12440566220ca64d528e29dee8a644cc23605d1",
+    "publicApiInventorySha256": "f18c89ffd6b3336d2ea6c6dfd347b088405ddcfb88e69fa5bfaa4f46676a17e2",
+    "sdkApiInventorySha256": "dca58590b4d9e51092fc7762fc78d4a82590b17b23fee07913fe10e8da8d4fe6",
     "defaultDetectors": [
       {
         "id": "builtin:email",

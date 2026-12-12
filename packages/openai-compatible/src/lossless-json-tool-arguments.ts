@@ -1,22 +1,30 @@
+import { editJson, type JsonRange } from "./json-edits.js";
 import {
-  redactToolArguments,
   type RedactionOptions,
   type RedactionResult,
   type SafeRedactionErrorCode,
 } from "../../core/src/index.js";
 
-const DEFAULT_MAX_STRING_LENGTH = 128_000;
-const DEFAULT_MAX_OBJECT_DEPTH = 16;
-const DEFAULT_MAX_OBJECT_KEYS = 1_000;
-const DEFAULT_MAX_ARRAY_LENGTH = 1_000;
-const DEFAULT_MAX_TOTAL_NODES = 10_000;
+import {
+  ExecutionBudget,
+  DEFAULT_MAX_STRING_LENGTH,
+  DEFAULT_MAX_OBJECT_DEPTH,
+  DEFAULT_MAX_OBJECT_KEYS,
+  DEFAULT_MAX_ARRAY_LENGTH,
+} from "../../core/src/execution-budget.js";
+import {
+  OMITTED,
+  redactJsonLikeWithBudget,
+} from "../../core/src/redact-json-like.js";
 
-type JsonNode =
-  | { kind: "string"; start: number; end: number; value: string }
-  | { kind: "number"; raw: string }
-  | { kind: "literal"; value: boolean | null }
-  | { kind: "array"; items: JsonNode[] }
-  | { kind: "object"; entries: JsonObjectEntry[] };
+type JsonNode = JsonRange &
+  (
+    | { kind: "string"; value: string }
+    | { kind: "number"; raw: string }
+    | { kind: "literal"; value: boolean | null }
+    | { kind: "array"; items: JsonNode[] }
+    | { kind: "object"; entries: JsonObjectEntry[] }
+  );
 
 type JsonObjectEntry = {
   key: string;
@@ -24,37 +32,49 @@ type JsonObjectEntry = {
   value: JsonNode;
 };
 
-type Replacement = {
-  start: number;
-  end: number;
-  value: string;
-};
-
 export async function redactJsonToolArgumentsString(
   input: string,
   options: RedactionOptions,
-): Promise<RedactionResult<string>> {
+  budget = new ExecutionBudget(options),
+): Promise<RedactionResult<string | typeof OMITTED>> {
   const root = new LosslessJsonParser(input, {
     maxStringLength:
       options.limits?.maxStringLength ?? DEFAULT_MAX_STRING_LENGTH,
     maxObjectDepth: options.limits?.maxObjectDepth ?? DEFAULT_MAX_OBJECT_DEPTH,
     maxObjectKeys: options.limits?.maxObjectKeys ?? DEFAULT_MAX_OBJECT_KEYS,
     maxArrayLength: options.limits?.maxArrayLength ?? DEFAULT_MAX_ARRAY_LENGTH,
-    maxTotalNodes: options.limits?.maxTotalNodes ?? DEFAULT_MAX_TOTAL_NODES,
+    maxTotalNodes: budget.remainingNodes,
   }).parse();
   const semanticValue = toSemanticValue(root);
-  const result = await redactToolArguments(semanticValue, options);
+  const result = await redactJsonLikeWithBudget(
+    semanticValue,
+    options,
+    budget,
+    "$",
+    "tool_arguments",
+    "preserve",
+  );
   if (!result.ok) {
     return result;
   }
 
-  const replacements: Replacement[] = [];
-  collectStringReplacements(root, result.value, replacements);
-
-  return {
-    ...result,
-    value: applyReplacements(input, replacements),
-  };
+  if (result.value === OMITTED) return { ...result, value: OMITTED };
+  const value = editJson<JsonNode>(input, root, result.value, {
+    range: (node) => node,
+    container: (node) =>
+      node.kind === "array" || node.kind === "object" ? node.kind : undefined,
+    originalString: (node) => (node.kind === "string" ? node.value : undefined),
+    children(node, emit) {
+      if (node.kind === "array") {
+        for (const [index, child] of node.items.entries())
+          emit(child, index, child.start);
+      } else if (node.kind === "object") {
+        for (const entry of node.entries)
+          emit(entry.value, entry.key, entry.keyNode.start);
+      }
+    },
+  });
+  return { ...result, value };
 }
 
 export class LosslessJsonToolArgumentsError extends Error {
@@ -116,6 +136,7 @@ class LosslessJsonParser {
       );
     }
 
+    const start = this.index;
     const token = this.input[this.index];
     if (token === '"') {
       return this.parseString();
@@ -128,26 +149,27 @@ class LosslessJsonParser {
     }
     if (token === "t") {
       this.consumeKeyword("true");
-      return { kind: "literal", value: true };
+      return { start, end: this.index, kind: "literal", value: true };
     }
     if (token === "f") {
       this.consumeKeyword("false");
-      return { kind: "literal", value: false };
+      return { start, end: this.index, kind: "literal", value: false };
     }
     if (token === "n") {
       this.consumeKeyword("null");
-      return { kind: "literal", value: null };
+      return { start, end: this.index, kind: "literal", value: null };
     }
     return this.parseNumber();
   }
 
   private parseObject(depth: number): JsonNode {
+    const start = this.index;
     this.index += 1;
     this.skipWhitespace();
     const entries: JsonObjectEntry[] = [];
     const keys = new Set<string>();
     if (this.consumeIf("}")) {
-      return { kind: "object", entries };
+      return { start, end: this.index, kind: "object", entries };
     }
 
     while (true) {
@@ -184,15 +206,16 @@ class LosslessJsonParser {
       this.skipWhitespace();
     }
 
-    return { kind: "object", entries };
+    return { start, end: this.index, kind: "object", entries };
   }
 
   private parseArray(depth: number): JsonNode {
+    const start = this.index;
     this.index += 1;
     this.skipWhitespace();
     const items: JsonNode[] = [];
     if (this.consumeIf("]")) {
-      return { kind: "array", items };
+      return { start, end: this.index, kind: "array", items };
     }
 
     while (true) {
@@ -211,7 +234,7 @@ class LosslessJsonParser {
       this.skipWhitespace();
     }
 
-    return { kind: "array", items };
+    return { start, end: this.index, kind: "array", items };
   }
 
   private parseString(): Extract<JsonNode, { kind: "string" }> {
@@ -256,7 +279,12 @@ class LosslessJsonParser {
       this.fail();
     }
     this.index = this.numberPattern.lastIndex;
-    return { kind: "number", raw: match[0] };
+    return {
+      start: match.index,
+      end: this.index,
+      kind: "number",
+      raw: match[0],
+    };
   }
 
   private consumeKeyword(keyword: string) {
@@ -323,74 +351,4 @@ function toSemanticValue(node: JsonNode): unknown {
       return value;
     }
   }
-}
-
-function collectStringReplacements(
-  node: JsonNode,
-  redactedValue: unknown,
-  replacements: Replacement[],
-) {
-  switch (node.kind) {
-    case "string":
-      if (typeof redactedValue !== "string") {
-        throw new TypeError("Redacted JSON string value changed type.");
-      }
-      if (redactedValue !== node.value) {
-        replacements.push({
-          start: node.start,
-          end: node.end,
-          value: JSON.stringify(redactedValue),
-        });
-      }
-      return;
-    case "number":
-    case "literal":
-      return;
-    case "array":
-      if (!Array.isArray(redactedValue)) {
-        throw new TypeError("Redacted JSON array value changed type.");
-      }
-      for (const [index, item] of node.items.entries()) {
-        collectStringReplacements(item, redactedValue[index], replacements);
-      }
-      return;
-    case "object":
-      if (
-        redactedValue === null ||
-        typeof redactedValue !== "object" ||
-        Array.isArray(redactedValue)
-      ) {
-        throw new TypeError("Redacted JSON object value changed type.");
-      }
-      for (const entry of node.entries) {
-        const descriptor = Object.getOwnPropertyDescriptor(
-          redactedValue,
-          entry.key,
-        );
-        if (!descriptor || !("value" in descriptor)) {
-          throw new TypeError("Redacted JSON object property is missing.");
-        }
-        collectStringReplacements(entry.value, descriptor.value, replacements);
-      }
-  }
-}
-
-function applyReplacements(input: string, replacements: Replacement[]) {
-  if (replacements.length === 0) {
-    return input;
-  }
-
-  const parts: string[] = [];
-  let cursor = 0;
-  for (const replacement of replacements.sort(
-    (left, right) => left.start - right.start,
-  )) {
-    if (replacement.start < cursor || replacement.end < replacement.start) {
-      throw new TypeError("JSON string replacements overlap.");
-    }
-    parts.push(input.slice(cursor, replacement.start), replacement.value);
-    cursor = replacement.end;
-  }
-  parts.push(input.slice(cursor));
-  return parts.join("");
 }

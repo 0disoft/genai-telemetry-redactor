@@ -1,3 +1,4 @@
+import { fields } from "../packages/otel/src/attributes.js";
 import { pathToFileURL } from "node:url";
 
 import { OTEL_GENAI_SEMCONV_COMMIT } from "../packages/otel/src/semconv.js";
@@ -78,9 +79,71 @@ export async function checkSemconvDrift(
   return buildSemconvDriftResult(OTEL_GENAI_SEMCONV_COMMIT, latestCommit);
 }
 
+// Compare the upstream definition/2 source blocks verbatim. Even editorial
+// changes need review. Never execute or publish upstream text.
+function blocks(text: string) {
+  const lines = text.replaceAll("\r\n", "\n").split("\n");
+  if (lines[0] !== "file_format: definition/2" || lines[1] !== "attributes:")
+    throw Error("Unsupported registry format");
+  const entries = new Map<string, string[]>();
+  let current: string[] | undefined;
+  for (const line of lines.slice(2)) {
+    if (line && !line.startsWith(" ")) break;
+    const match = /^  - key: ([a-z0-9._-]+)$/u.exec(line);
+    if (match?.[1]) {
+      if (entries.has(match[1])) throw Error("Duplicate registry key");
+      current = [];
+      entries.set(match[1], current);
+    } else if (line.startsWith("  -") || (!current && line.trim()))
+      throw Error("Unsupported registry entry");
+    else current?.push(line);
+  }
+  if (!entries.size) throw Error("Empty registry");
+  return entries;
+}
+
+export function compareMappedAttributes(pinned: string, candidate: string) {
+  const before = blocks(pinned),
+    after = blocks(candidate);
+  return fields
+    .filter((f) => f.key.startsWith("gen_ai."))
+    .map(({ key }) => {
+      const old = before.get(key),
+        next = after.get(key);
+      if (!old) throw Error("Missing pinned attribute " + key);
+      return {
+        key,
+        status: !next
+          ? "missing"
+          : old.join("\n").trimEnd() === next.join("\n").trimEnd()
+            ? "unchanged"
+            : "changed",
+      };
+    });
+}
+
+async function registry(commit: string) {
+  assertCommit(commit, "Registry commit");
+  const response = await fetch(
+    `https://raw.githubusercontent.com/${UPSTREAM_REPOSITORY}/${commit}/model/gen-ai/registry.yaml`,
+    { signal: AbortSignal.timeout(10000) },
+  );
+  if (!response.ok)
+    throw Error("Registry request failed with HTTP " + response.status);
+  return response.text();
+}
+
 async function main(): Promise<void> {
   const result = await checkSemconvDrift();
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  const pinned = registry(result.pinnedCommit);
+  const [before, after] = await Promise.all([
+    pinned,
+    result.status === "current" ? pinned : registry(result.latestCommit),
+  ]);
+  const mappedAttributes = compareMappedAttributes(before, after);
+  process.stdout.write(
+    `${JSON.stringify({ ...result, mappedAttributes }, null, 2)}\n`,
+  );
 }
 
 const invokedPath = process.argv[1];

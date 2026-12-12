@@ -37,3 +37,10 @@ export type OtelGenAIMetadataMapper = (
   report: RedactionReport,
   options?: OtelGenAIMetadataOptions,
 ) => OtelGenAIMetadata;
+
+/** Compatible with the synchronous OpenTelemetry Span.setAttributes method. */
+export type RedactionMetadataSpan = {
+  setAttributes(
+    attributes: Record<string, string | number | boolean | string[]>,
+  ): unknown;
+};

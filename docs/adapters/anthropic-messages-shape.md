@@ -55,3 +55,33 @@ across both request and response payloads.
 - Adapter-specific options override the caller's core redaction policy.
 - Fixtures contain real prompts, credentials, private identifiers, or customer
   data.
+
+## Structural policy boundaries
+
+Top-level system text and its text blocks use system. Conversation text
+in the request uses input and response text uses output. Each tool_use input
+uses tool_arguments. Tool result strings and nested text blocks use tool_result.
+Each text block is an independent boundary. Block structure and metadata are
+validated even when content is omitted.
+
+A versioned omit removes a system field, a message with suppressed string
+content, or a complete affected text, tool_use or tool_result block.
+
+## SDK events
+
+Atomic mode waits for all blocks and source exhaustion. With progressiveParts
+enabled in progressive mode, release each validated text or tool block at
+content_block_stop. A subsequent message error cannot revoke that output.
+The SDK still requires the complete lifecycle below.
+
+Follow the [Anthropic message lifecycle](https://platform.claude.com/docs/en/build-with-claude/streaming).
+Begin with message_start, then give every indexed block one start,
+matching deltas and one stop. Text blocks accept text_delta. Tool_use
+blocks start with empty input and accept input_json_delta.partial_json.
+With incrementalToolArguments, each block has an independent JSON parser.
+An incomplete token at block stop fails the operation. The active part
+limit includes tool blocks waiting for their first delta.
+An empty initial tool with no deltas represents an empty object.
+Message deltas follow closed blocks. Require message_stop and input
+exhaustion. Ping carries no content. Thinking, media, unsupported stop
+reasons and unknown content types fail closed. See [SDK modes](../sdk/public-api.md#provider-streams).
