@@ -53,6 +53,16 @@ export function createBufferedTextStreamRedactor(
         );
       }
 
+      if (options.signal?.aborted) {
+        buffer = "";
+        failed = streamFailure(
+          "redaction_aborted",
+          "Buffered stream redaction was aborted.",
+          [{ code: "redaction_aborted" }],
+        );
+        return failed;
+      }
+
       if (typeof chunk !== "string") {
         failed = streamFailure(
           "unsupported_provider_shape",

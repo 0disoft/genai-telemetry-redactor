@@ -164,6 +164,12 @@ export function createBuiltInRollingTextStreamRedactor(
       operationInProgress = true;
       const operationGeneration = generation;
       try {
+        if (options.signal?.aborted) {
+          return failTerminal(
+            "redaction_aborted",
+            "Rolling stream redaction was aborted.",
+          );
+        }
         if (typeof chunk !== "string") {
           return failTerminal(
             "unsupported_provider_shape",
