@@ -6,10 +6,9 @@ import type {
   RegexDetectorOptions,
 } from "./types.js";
 
-// Every start within a local-part run would reach the same @ and domain.
-// Consume the run even when that domain fails, but report only complete matches.
+// Start at the separator so ordinary words never produce candidate matches.
 const EMAIL_CANDIDATE =
-  /\b[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b)?/g;
+  /@(?=([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b))(?<=\b([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+)@)/g;
 const URL_PATTERN = /\bhttps?:\/\/[^\s"'<>]+/g;
 const API_KEY_PATTERN =
   /\b(?:(?:sk|pk|api|key|token)_(?:test_)?[A-Za-z0-9][A-Za-z0-9_-]{5,}|sk-(?:proj-)?[A-Za-z0-9][A-Za-z0-9_-]{11,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|AIza[0-9A-Za-z_-]{35}|xox[aboprst]-[A-Za-z0-9-]{10,})\b/g;
@@ -30,14 +29,24 @@ function makeEmailDetector() {
     detect(input: string) {
       const matches: Detection[] = [];
       if (!input.includes("@")) return matches;
-      for (const match of input.matchAll(EMAIL_CANDIDATE)) {
-        if (match[1]) {
-          matches.push({
-            reason: "email",
-            start: match.index,
-            end: match.index + match[0].length,
-          });
+      const pattern = new RegExp(EMAIL_CANDIDATE);
+      let previousEnd = 0;
+      for (
+        let match = pattern.exec(input);
+        match;
+        match = pattern.exec(input)
+      ) {
+        const domain = match[1];
+        const local = match[2];
+        if (!domain || !local || match.index === previousEnd) {
+          // A previous domain cannot double as the next local part.
+          continue;
         }
+        // A prior match ends at a word boundary, also a valid new start.
+        const start = Math.max(previousEnd, match.index - local.length);
+        previousEnd = pattern.lastIndex + domain.length;
+        pattern.lastIndex = previousEnd;
+        matches.push({ reason: "email", start, end: previousEnd });
       }
       return matches;
     },
