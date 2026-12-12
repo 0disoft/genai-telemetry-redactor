@@ -851,3 +851,32 @@ it.each([/(?=😀)|x/gu, /(?=😀)|x/gv])(
     expect(result).toMatchObject({ ok: true, value: "😀[REDACTED:email]" });
   },
 );
+
+it.each([
+  ["maxDetectorDurationMs", "detector_timeout"],
+  ["maxTotalDurationMs", "max_total_duration_exceeded"],
+] as const)("preserves long %s deadlines", async (limit, code) => {
+  vi.useFakeTimers();
+  try {
+    const delay = 2_147_483_647 + 100;
+    const detector: Detector = {
+      id: "long-deadline",
+      reasons: ["email"],
+      detect: () => new Promise<Detection[]>(() => {}),
+    };
+    const settled = vi.fn();
+    const result = redactText("sample", {
+      builtInDetectors: false,
+      detectors: [detector],
+      limits: { [limit]: delay },
+    });
+    void result.then(settled);
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toMatchObject({ ok: false, error: { code } });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -320,6 +320,22 @@ class DetectorRunError extends Error {
   }
 }
 
+// Node converts delays above the signed 32-bit range to a 1 ms timer.
+function scheduleTimeout(expire: () => void, delay: number) {
+  const maxDelay = 2_147_483_647;
+  const deadline = Date.now() + delay;
+  let timer: ReturnType<typeof setTimeout>;
+  function schedule(remaining: number) {
+    if (remaining <= maxDelay) {
+      timer = setTimeout(expire, remaining);
+    } else {
+      timer = setTimeout(() => schedule(deadline - Date.now()), maxDelay);
+    }
+  }
+  schedule(delay);
+  return () => clearTimeout(timer);
+}
+
 function createDetectorControl(
   options: RedactionOptions,
   totalDeadlineEpochMs: number | undefined,
@@ -343,10 +359,10 @@ function createDetectorControl(
 
   const normalizedTimeoutMs =
     timeoutMs === undefined ? undefined : Math.max(0, timeoutMs);
-  const detectorTimer =
+  const cancelDetectorTimer =
     normalizedTimeoutMs === undefined
       ? undefined
-      : setTimeout(() => {
+      : scheduleTimeout(() => {
           detectorTimedOut = true;
           controller.abort();
         }, normalizedTimeoutMs);
@@ -354,7 +370,7 @@ function createDetectorControl(
     totalDeadlineEpochMs === undefined
       ? undefined
       : Math.max(0, totalDeadlineEpochMs - Date.now());
-  const totalTimer =
+  const cancelTotalTimer =
     totalRemainingMs === undefined
       ? undefined
       : totalRemainingMs === 0
@@ -363,7 +379,7 @@ function createDetectorControl(
             controller.abort();
             return undefined;
           })()
-        : setTimeout(() => {
+        : scheduleTimeout(() => {
             totalTimedOut = true;
             controller.abort();
           }, totalRemainingMs);
@@ -371,14 +387,8 @@ function createDetectorControl(
   const control: DetectorControl = {
     signal: controller.signal,
     dispose() {
-      if (detectorTimer) {
-        clearTimeout(detectorTimer);
-      }
-
-      if (totalTimer) {
-        clearTimeout(totalTimer);
-      }
-
+      cancelDetectorTimer?.();
+      cancelTotalTimer?.();
       parentSignal?.removeEventListener("abort", abortFromParent);
     },
     failureCode() {
