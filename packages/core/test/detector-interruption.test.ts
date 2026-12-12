@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { redactText } from "../src/index.js";
+import { createBufferedTextStreamRedactor, redactText } from "../src/index.js";
 
 it("observes cancellation even if detector setup throws synchronously", async () => {
   const controller = new AbortController();
@@ -57,5 +57,30 @@ it.each([
     } finally {
       clock.mockRestore();
     }
+  },
+);
+
+it.each([false, true])(
+  "drops the result if a replacement aborts (buffered=%s)",
+  async (buffered) => {
+    const controller = new AbortController();
+    const replacement = vi.fn(() => {
+      controller.abort();
+      return "hidden";
+    });
+    const options = { signal: controller.signal, replacement };
+    const sample = "a@example.invalid b@example.invalid";
+    const stream = createBufferedTextStreamRedactor(options);
+    if (buffered) expect(stream.push(sample).ok).toBe(true);
+    const result = await (buffered
+      ? stream.close()
+      : redactText(sample, options));
+    expect(replacement).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "redaction_aborted" },
+      report: { status: "failed" },
+    });
+    expect(result).not.toHaveProperty("value");
   },
 );

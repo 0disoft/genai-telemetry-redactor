@@ -280,6 +280,7 @@ async function redactTextInternal(
     replacement,
     warnings,
     timingMetrics(startedAtMs, detectorDurationMs, detectorRuns),
+    options.signal,
   );
   if (!redaction.ok) {
     return redaction;
@@ -641,6 +642,7 @@ function applyRedactions(
   replacement: ReplacementTokenPolicy,
   warnings: RedactionWarning[],
   timings: ReturnType<typeof timingMetrics>,
+  signal?: AbortSignal,
 ): RedactionResult<string> {
   let output = "";
   let cursor = 0;
@@ -654,6 +656,16 @@ function applyRedactions(
       return createFailure(
         "replacement_failed",
         "Replacement token generation failed before content could be safely redacted.",
+        warnings,
+        {},
+        timings,
+      );
+    }
+    if (signal?.aborted) {
+      warnings.push({ code: "redaction_aborted" });
+      return createFailure(
+        "redaction_aborted",
+        "Redaction was aborted during replacement.",
         warnings,
         {},
         timings,
