@@ -1,4 +1,9 @@
 import {
+  createFailure,
+  failureFromResult,
+  success,
+} from "../../core/src/adapter-result.js";
+import {
   ARRAY_LIMIT_EXCEEDED,
   dataEntries,
 } from "../../core/src/data-array.js";
@@ -10,7 +15,6 @@ import {
   type RedactionOptions,
   type RedactionReport,
   type RedactionResult,
-  type SafeRedactionError,
   type RedactionWarning,
 } from "../../core/src/index.js";
 import { resolveRedactionOperationOptions } from "../../core/src/redaction-profile.js";
@@ -837,16 +841,6 @@ function finishPayload<T>(value: T, state: AdapterState): RedactionResult<T> {
   return success(value, state);
 }
 
-function success<T>(value: T, state: AdapterState): RedactionResult<T> {
-  const report = snapshotAdapterReport(state);
-  return {
-    ok: true,
-    value,
-    report,
-    warnings: report.warnings,
-  };
-}
-
 function unsupportedShape<T>(
   state: AdapterState,
   path = "$",
@@ -878,47 +872,6 @@ function cloneRecord<T extends MutableRecord>(value: T): T {
     }
   }
   return clone as T;
-}
-
-function createFailure<T>(
-  state: AdapterState,
-  code: SafeRedactionError["code"],
-  message: string,
-): RedactionResult<T> {
-  state.reportAccumulator.markFailed();
-  const report = snapshotAdapterReport(state);
-
-  return {
-    ok: false,
-    report,
-    warnings: report.warnings,
-    error: {
-      code,
-      message,
-    },
-  };
-}
-
-function snapshotAdapterReport(state: AdapterState): RedactionReport {
-  const report = state.reportAccumulator.snapshot();
-  return {
-    ...report,
-    warnings: [...report.warnings, ...state.warnings],
-  };
-}
-
-function failureFromResult<T>(
-  result: Extract<RedactionResult<T>, { ok: false }>,
-  state: AdapterState,
-): RedactionResult<never> {
-  state.reportAccumulator.add(result.report);
-  const report = snapshotAdapterReport(state);
-  return {
-    ok: false,
-    report,
-    warnings: report.warnings,
-    error: result.error,
-  };
 }
 
 function validateAllowedKeys(
