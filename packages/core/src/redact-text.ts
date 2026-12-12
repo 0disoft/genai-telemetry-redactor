@@ -179,6 +179,8 @@ async function redactTextInternal(
             detections.length,
         ),
       );
+      if (options.signal?.aborted)
+        throw new DetectorRunError("redaction_aborted");
     } catch (error) {
       detectorDurationMs += Date.now() - detectorStartedAtMs;
       detectorDurationRecorded = true;
