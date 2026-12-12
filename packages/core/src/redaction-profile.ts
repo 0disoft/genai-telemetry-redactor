@@ -6,34 +6,34 @@ import type {
 } from "./types.js";
 
 const PROFILE_STATE = Symbol("genai-telemetry-redactor.profile");
-const PROFILE_CONFIG_KEYS = new Set([
-  "builtInDetectors",
-  "detectors",
-  "limits",
-  "replacement",
-]);
-const PROFILE_EXECUTION_KEYS = new Set(["profile", "signal"]);
-const REDACTION_OPTION_KEYS = new Set([
-  "builtInDetectors",
-  "detectors",
-  "limits",
-  "replacement",
-  "signal",
-]);
-const LIMIT_KEYS = new Set<keyof RedactionLimits>([
-  "maxStringLength",
-  "maxTotalStringLength",
-  "maxObjectDepth",
-  "maxObjectKeys",
-  "maxArrayLength",
-  "maxTotalNodes",
-  "maxTotalDetections",
-  "maxDetectors",
-  "maxDetectorRuns",
-  "maxDetectorDurationMs",
-  "maxTotalDurationMs",
-  "maxStreamBufferLength",
-]);
+const PROFILE_CONFIG_KEYS = {
+  builtInDetectors: true,
+  detectors: true,
+  limits: true,
+  replacement: true,
+} satisfies Record<keyof RedactionProfileConfig, true>;
+const PROFILE_EXECUTION_KEYS = {
+  profile: true,
+  signal: true,
+} satisfies Record<keyof RedactionProfileExecutionOptions, true>;
+const REDACTION_OPTION_KEYS = {
+  ...PROFILE_CONFIG_KEYS,
+  signal: true,
+} satisfies Record<keyof RedactionOptions, true>;
+const LIMIT_KEYS = {
+  maxStringLength: true,
+  maxTotalStringLength: true,
+  maxObjectDepth: true,
+  maxObjectKeys: true,
+  maxArrayLength: true,
+  maxTotalNodes: true,
+  maxTotalDetections: true,
+  maxDetectors: true,
+  maxDetectorRuns: true,
+  maxDetectorDurationMs: true,
+  maxTotalDurationMs: true,
+  maxStreamBufferLength: true,
+} satisfies Record<keyof RedactionLimits, true>;
 
 type RedactionProfileState = {
   readonly options: Readonly<RedactionOptions>;
@@ -238,9 +238,9 @@ function isAbortSignalOrUndefined(
 
 function hasUnknownKeys(
   value: Record<PropertyKey, unknown>,
-  allowedKeys: ReadonlySet<PropertyKey>,
+  allowedKeys: object,
 ): boolean {
-  return Reflect.ownKeys(value).some((key) => !allowedKeys.has(key));
+  return Reflect.ownKeys(value).some((key) => !Object.hasOwn(allowedKeys, key));
 }
 
 function isRecord(value: unknown): value is Record<PropertyKey, unknown> {
