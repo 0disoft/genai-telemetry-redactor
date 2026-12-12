@@ -451,17 +451,20 @@ async function runDetector(
       throw new DetectorRunError(control.failureCode());
     }
 
-    const detectPromise = Promise.resolve(
-      detector.detect(input, {
-        detectorId: detector.id,
-        inputLength: input.length,
-        signal: control.signal,
-        ...(control.deadlineEpochMs === undefined
-          ? {}
-          : { deadlineEpochMs: control.deadlineEpochMs }),
-      }),
-    );
-    const output = await Promise.race([detectPromise, abortPromise]);
+    // Capture synchronous throws too, so an abort during setup is always observed.
+    const detectPromise = new Promise<Detection[]>((resolve) => {
+      resolve(
+        detector.detect(input, {
+          detectorId: detector.id,
+          inputLength: input.length,
+          signal: control.signal,
+          ...(control.deadlineEpochMs === undefined
+            ? {}
+            : { deadlineEpochMs: control.deadlineEpochMs }),
+        }),
+      );
+    });
+    const output = await Promise.race([abortPromise, detectPromise]);
     if (control.signal.aborted) {
       throw new DetectorRunError(control.failureCode());
     }
