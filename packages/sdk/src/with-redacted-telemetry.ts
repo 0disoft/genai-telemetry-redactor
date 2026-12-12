@@ -75,7 +75,7 @@ export async function withRedactedTelemetry(
           options,
           redactAnthropicMessagesRequest,
           redactAnthropicMessagesResponse,
-          options.anthropicMessages?.redactToolNames === true,
+          readToolNamePolicy(options.anthropicMessages),
         );
       case "openai-compatible":
         if (options.anthropicMessages !== undefined) {
@@ -89,7 +89,7 @@ export async function withRedactedTelemetry(
           options,
           redactOpenAICompatibleRequest,
           redactOpenAICompatibleResponse,
-          options.openAICompatible?.redactToolNames === true,
+          readToolNamePolicy(options.openAICompatible),
         );
       default:
         return sdkFailure(
@@ -104,6 +104,15 @@ export async function withRedactedTelemetry(
       "Telemetry redaction options could not be safely inspected.",
     );
   }
+}
+
+function readToolNamePolicy(options: unknown): boolean {
+  if (options === undefined) return false;
+  if (!isRecord(options)) throw new TypeError("Invalid adapter options.");
+  const { redactToolNames = false } = options;
+  if (typeof redactToolNames !== "boolean")
+    throw new TypeError("Invalid tool name policy.");
+  return redactToolNames;
 }
 
 async function withAdapterRedactedTelemetry(
