@@ -33,6 +33,7 @@ LLM prompt, completion, and tool argument content before telemetry export.
 - 0022: [Responses streams](0022-responses-streams.md).
 - 0020: [Independent provider parts](0020-independent-provider-parts.md).
 - 0023: [Metadata-only OpenTelemetry](0023-metadata-only-otel.md).
+- 0024: [Fixed-width window detectors](0024-window-detectors.md).
 - 0000: Template for future decisions.
 
 ## Source of Truth

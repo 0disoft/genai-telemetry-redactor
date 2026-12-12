@@ -31,7 +31,7 @@
         "default": "./dist/packages/sdk/src/index.js"
       }
     },
-    "publicApiInventorySha256": "f18c89ffd6b3336d2ea6c6dfd347b088405ddcfb88e69fa5bfaa4f46676a17e2",
+    "publicApiInventorySha256": "44262f296839b9f2b75da49fa948d0e9fb24d5d9901e21b50505d2f601fc2fd1",
     "sdkApiInventorySha256": "dca58590b4d9e51092fc7762fc78d4a82590b17b23fee07913fe10e8da8d4fe6",
     "defaultDetectors": [
       {

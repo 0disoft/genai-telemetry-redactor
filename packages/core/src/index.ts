@@ -67,3 +67,8 @@ export {
   type PolicyQualitySample,
   type PolicyQualityThresholds,
 } from "./policy-evaluation.js";
+export {
+  createWindowTextStreamRedactor,
+  type WindowDetector,
+  type WindowTextStreamRedactor,
+} from "./window-stream.js";

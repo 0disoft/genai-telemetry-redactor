@@ -127,3 +127,8 @@ the entire span write. Default streams retain the reviewed compatibility digest.
   matches.
 - A provider adapter treats the core whitespace proof as provider stream-shape
   proof.
+
+The [window detector](../adr/0024-window-detectors.md) has a separate
+code-point holdback proof. See `packages/core/test/window-stream.test.ts`
+for every partition of a synthetic Unicode sample, overlapping masks,
+abort, reentry and output limits. Never use it for variable-width detection.

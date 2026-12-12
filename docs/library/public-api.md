@@ -53,6 +53,9 @@ This repository type owns public API surface, package compatibility, semantic ve
 - `ContentScope`
 - `createBufferedTextStreamRedactor`
 - `createBuiltInRollingTextStreamRedactor`
+- `createWindowTextStreamRedactor`
+- `WindowDetector`
+- `WindowTextStreamRedactor`
 - `createBuiltInDetectors`
 - `createRedactionProfile`
 - `describeRedactionProfile`
@@ -159,6 +162,9 @@ This repository type owns public API surface, package compatibility, semantic ve
 - `ContentScope`
 - `createBufferedTextStreamRedactor`
 - `createBuiltInRollingTextStreamRedactor`
+- `createWindowTextStreamRedactor`
+- `WindowDetector`
+- `WindowTextStreamRedactor`
 - `createBuiltInDetectors`
 - `createRedactionProfile`
 - `describeRedactionProfile`
@@ -620,3 +626,16 @@ input. Installed consumers can use the [API example](../../examples/policy-tools
 
 The Messages adapter accepts `extendedBlocks: "omit"` for a [lossy telemetry projection](../adapters/anthropic-messages-shape.md#optional-block-omission-in-110).
 The result value is unknown when this option is enabled. Omit the option to retain default rejection.
+
+### Fixed-width custom streaming in 1.10
+
+`createWindowTextStreamRedactor(detector, signal?)` takes one `WindowDetector`
+with a safe id, a `custom:` reason, an integer width (1–128 Unicode code
+points) and a synchronous pure `matches(window)` predicate. Invalid settings
+throw TypeError. The returned `WindowTextStreamRedactor` has synchronous
+`push(string)` and `close()` methods returning a redaction result for a rolling
+chunk. Counts describe that call. No built-ins or batch profiles run here.
+See [ADR 0024](../adr/0024-window-detectors.md) for overlap and release rules.
+Chunks over 4096 UTF-16 units fail with max_string_length_exceeded. Input
+or output over one million units fails with max_total_string_length_exceeded.
+Create a fresh instance after failure or close.

@@ -33,6 +33,10 @@ This repository type owns public API surface, package compatibility, semantic ve
 
 ## 1.10.0
 
+Use `createWindowTextStreamRedactor` only for a single fixed-width custom
+predicate. Existing detector profiles stay on buffered final flush. Roll back
+by returning to the buffered API and the corresponding full-input detector.
+
 Anthropic callers may enable `extendedBlocks: "omit"` for telemetry only.
 Remove that option to restore rejection. Keep original messages for replay.
 

@@ -135,3 +135,10 @@ specified boundaries. Other scopes can have no detectors. Inspect
 `scopeDetectorCounts` before use. The profile checks `maxDetectors`
 against each combined plan. All calls in the same operation share
 `maxDetectorRuns`, detection counts and deadlines.
+
+### Incremental predicates
+
+Only the separate [fixed-width interface](../adr/0024-window-detectors.md)
+accepts custom predicates for incremental delivery. Return a boolean for
+the complete window without consulting other windows or retaining content.
+Use buffered final flush for existing batch detectors and profiles.
