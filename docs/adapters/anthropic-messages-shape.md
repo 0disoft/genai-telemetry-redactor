@@ -104,3 +104,10 @@ JPEG, PNG, GIF and WebP. Documents accept base64 PDF and plain text
 (`type: "text"`, `media_type: "text/plain"`), plus optional string title
 and context. Only the declared source fields are accepted. Structural
 checks do not certify that decoded bytes represent a valid file.
+
+Assistant history and responses may omit `thinking` (string thinking,
+nonempty signature) and `redacted_thinking` (nonempty data). Empty thinking
+text is allowed. Both blocks disappear entirely. Signatures and opaque
+fields never reach detectors. User-role variants and malformed blocks fail
+the operation. Preserve the untouched provider blocks in their original
+order outside telemetry for any subsequent provider turn.

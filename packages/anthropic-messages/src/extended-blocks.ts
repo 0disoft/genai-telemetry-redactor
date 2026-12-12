@@ -73,6 +73,19 @@ export function supportedOmission(
   role: "user" | "assistant",
 ) {
   switch (Object.getOwnPropertyDescriptor(block, "type")?.value) {
+    case "thinking":
+      return (
+        role === "assistant" &&
+        fields(block, ["type", "thinking", "signature"]) &&
+        typeof block.thinking === "string" &&
+        text(block.signature)
+      );
+    case "redacted_thinking":
+      return (
+        role === "assistant" &&
+        fields(block, ["type", "data"]) &&
+        text(block.data)
+      );
     case "image":
     case "document":
       return role === "user" && media(block);
