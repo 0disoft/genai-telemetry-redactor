@@ -35,7 +35,10 @@ export type WithRedactedTelemetryOptions = {
   request: unknown;
   response?: unknown;
   redaction?: RedactionOperationOptions;
-  anthropicMessages?: Pick<AnthropicMessagesOptions, "redactToolNames">;
+  anthropicMessages?: Pick<
+    AnthropicMessagesOptions,
+    "redactToolNames" | "extendedBlocks"
+  >;
   openAICompatible?: Pick<OpenAICompatibleOptions, "redactToolNames">;
   telemetry?: OtelGenAIMetadataOptions;
   extractMetadata?: boolean;

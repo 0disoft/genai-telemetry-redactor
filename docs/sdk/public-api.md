@@ -384,3 +384,9 @@ The selected adapter classifies each content boundary. A single execution
 budget includes structural replacements in request and response. The report
 callback receives aggregate categories without rule paths. The SDK maintains
 metadata-only telemetry for all policies.
+
+### Anthropic projection options in 1.10
+
+`anthropicMessages.extendedBlocks: "omit"` enables [bounded block omission](../adapters/anthropic-messages-shape.md#optional-block-omission-in-110)
+for one-shot calls, reusable redactors and run reports. It never changes
+the response returned by execute or enables additional stream events.

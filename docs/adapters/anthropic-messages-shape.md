@@ -85,3 +85,22 @@ An empty initial tool with no deltas represents an empty object.
 Message deltas follow closed blocks. Require message_stop and input
 exhaustion. Ping carries no content. Thinking, media, unsupported stop
 reasons and unknown content types fail closed. See [SDK modes](../sdk/public-api.md#provider-streams).
+
+## Optional block omission in 1.10
+
+Use `extendedBlocks: "omit"` only for non-streaming telemetry projections.
+Default behavior still rejects these blocks. Supported blocks are removed
+as a unit and contribute one `omitted` count each. Content arrays can become
+empty. Never submit projections back to the provider. Use the original
+provider exchange for round trips. No source or correlation fields survive.
+Unknown fields, roles or variants fail the whole operation. The normal
+JSON traversal limits apply before accepting a block, including depth,
+keys, array length, individual and aggregate strings, nodes and detections.
+Omitted blocks add zero output bytes. No fetching, decoding or OCR occurs.
+
+User messages accept image and document blocks with one source. Both
+accept HTTP(S) URL and file ID sources. Images accept standard base64
+JPEG, PNG, GIF and WebP. Documents accept base64 PDF and plain text
+(`type: "text"`, `media_type: "text/plain"`), plus optional string title
+and context. Only the declared source fields are accepted. Structural
+checks do not certify that decoded bytes represent a valid file.

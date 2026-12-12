@@ -1,3 +1,4 @@
+import { supportedOmission } from "./extended-blocks.js";
 import type { Redacted } from "../../core/src/types.js";
 import {
   cloneRecord,
@@ -48,6 +49,7 @@ type ContentBoundary = "request" | "response";
 type AdapterState = {
   redaction: RedactionOptions;
   budget: ExecutionBudget;
+  omitExtended: boolean;
   redactToolNames: boolean;
   reportAccumulator: RedactionReportAccumulator;
   warnings: RedactionWarning[];
@@ -89,7 +91,10 @@ const TOOL_RESULT_BLOCK_KEYS = new Set([
 
 export function redactAnthropicMessagesRequest<T>(
   input: T,
-  options?: ShapePreservingOptions & { redactToolNames?: boolean },
+  options?: ShapePreservingOptions & {
+    redactToolNames?: boolean;
+    extendedBlocks?: never;
+  },
 ): Promise<RedactionResult<Redacted<T>>>;
 export function redactAnthropicMessagesRequest<T>(
   input: T,
@@ -178,7 +183,10 @@ export async function redactAnthropicMessagesRequestWithBudget(
 
 export function redactAnthropicMessagesResponse<T>(
   input: T,
-  options?: ShapePreservingOptions & { redactToolNames?: boolean },
+  options?: ShapePreservingOptions & {
+    redactToolNames?: boolean;
+    extendedBlocks?: never;
+  },
 ): Promise<RedactionResult<Redacted<T>>>;
 export function redactAnthropicMessagesResponse<T>(
   input: T,
@@ -382,8 +390,26 @@ async function redactContentBlocks(
         if (toolResult.value !== OMITTED) blocks.push(toolResult.value);
         break;
       }
-      default:
-        return unsupportedShape(state, blockPath);
+      default: {
+        if (!state.omitExtended) return unsupportedShape(state, blockPath);
+        // Validate hidden data under the same operation budget without passing
+        // opaque source fields to a detector, replacement or telemetry callback.
+        const checked = await redactJsonLikeWithBudget(
+          candidate,
+          {
+            ...state.redaction,
+            scopes: { input: { action: "omit" } },
+          },
+          state.budget,
+          blockPath,
+          "input",
+        );
+        if (!checked.ok) return failureFromResult(checked, state);
+        if (checked.value !== OMITTED || !supportedOmission(candidate, role))
+          return unsupportedShape(state, blockPath);
+        state.reportAccumulator.add(checked.report);
+        break;
+      }
     }
   }
 
@@ -596,8 +622,15 @@ function createAdapterState(
     if (!isRecord(options)) {
       return { ok: false, failure: invalidAdapterOptions() };
     }
-    const { redactToolNames = false, ...operationOptions } = options;
-    if (typeof redactToolNames !== "boolean") {
+    const {
+      redactToolNames = false,
+      extendedBlocks,
+      ...operationOptions
+    } = options;
+    if (
+      (extendedBlocks !== undefined && extendedBlocks !== "omit") ||
+      typeof redactToolNames !== "boolean"
+    ) {
       return { ok: false, failure: invalidAdapterOptions() };
     }
     const redactionResult = resolveRedactionOperationOptions(operationOptions);
@@ -611,6 +644,7 @@ function createAdapterState(
       value: {
         redaction,
         budget: budget ?? new ExecutionBudget(redaction),
+        omitExtended: extendedBlocks === "omit",
         redactToolNames,
         reportAccumulator: createRedactionReportAccumulator(),
         warnings: [],
@@ -625,6 +659,7 @@ function invalidAdapterOptions<T>(): RedactionResult<T> {
   const state: AdapterState = {
     redaction: {},
     budget: new ExecutionBudget({}),
+    omitExtended: false,
     redactToolNames: false,
     reportAccumulator: createRedactionReportAccumulator(),
     warnings: [{ code: "invalid_redaction_options" }],

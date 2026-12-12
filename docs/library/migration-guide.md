@@ -33,6 +33,9 @@ This repository type owns public API surface, package compatibility, semantic ve
 
 ## 1.10.0
 
+Anthropic callers may enable `extendedBlocks: "omit"` for telemetry only.
+Remove that option to restore rejection. Keep original messages for replay.
+
 Allow both `150760c6252a` and `203e363943bd` in dashboards filtering the
 default GenAI convention label or source URL during rollout. The six
 official attribute names and types are unchanged. New provider labels

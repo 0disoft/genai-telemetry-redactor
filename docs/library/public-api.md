@@ -615,3 +615,8 @@ profile failing a comparison fails the suite. The CLI accepts declarative
 policies without custom code and prints one aggregate JSON object to stdout.
 Exit codes are 0 for pass, 1 for a failed gate and 2 for invalid or unreadable
 input. Installed consumers can use the [API example](../../examples/policy-tools.ts).
+
+### Anthropic projections in 1.10
+
+The Messages adapter accepts `extendedBlocks: "omit"` for a [lossy telemetry projection](../adapters/anthropic-messages-shape.md#optional-block-omission-in-110).
+The result value is unknown when this option is enabled. Omit the option to retain default rejection.

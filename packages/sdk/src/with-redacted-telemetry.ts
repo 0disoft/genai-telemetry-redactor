@@ -69,6 +69,7 @@ export async function withRedactedTelemetry(
           redactAnthropicMessagesRequestWithBudget,
           redactAnthropicMessagesResponseWithBudget,
           readToolNamePolicy(options.anthropicMessages),
+          options.anthropicMessages?.extendedBlocks,
         );
       case "openai-responses":
       case "openai-compatible": {
@@ -120,6 +121,7 @@ async function withAdapterRedactedTelemetry(
   redactRequest: AdapterRedactor,
   redactResponse: AdapterRedactor,
   redactToolNames: boolean,
+  extendedBlocks?: "omit",
 ): Promise<WithRedactedTelemetryResult> {
   const redactionResult = resolveRedactionOperationOptions(
     options.redaction ?? {},
@@ -134,7 +136,11 @@ async function withAdapterRedactedTelemetry(
   const reportContext = sanitizeReportContext(options.reportContext);
   const redaction = redactionResult.value;
   const budget = new ExecutionBudget(redaction);
-  const adapterOptions = { ...redaction, redactToolNames };
+  const adapterOptions = {
+    ...redaction,
+    redactToolNames,
+    ...(extendedBlocks === undefined ? {} : { extendedBlocks }),
+  };
   const reports: RedactionReport[] = [];
 
   const request = await redactRequest(options.request, adapterOptions, budget);

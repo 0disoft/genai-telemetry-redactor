@@ -58,8 +58,14 @@ function configure(options: TelemetryRedactorOptions) {
     (!bag ||
       typeof bag !== "object" ||
       Array.isArray(bag) ||
-      Reflect.ownKeys(bag).some((key) => key !== "redactToolNames"))
+      Reflect.ownKeys(bag).some(
+        (key) =>
+          key !== "redactToolNames" && !(anthropic && key === "extendedBlocks"),
+      ))
   )
+    return invalid();
+  const extendedBlocks = anthropicMessages?.extendedBlocks;
+  if (extendedBlocks !== undefined && extendedBlocks !== "omit")
     return invalid();
   const { redactToolNames = false } = bag ?? {};
   if (typeof redactToolNames !== "boolean" || "signal" in redaction)
@@ -88,7 +94,12 @@ function configure(options: TelemetryRedactorOptions) {
       telemetry: metadataOptions(options.telemetry),
       ...(onReport ? { onReport } : {}),
       ...(anthropic
-        ? { anthropicMessages: { redactToolNames } }
+        ? {
+            anthropicMessages: {
+              redactToolNames,
+              ...(extendedBlocks ? { extendedBlocks } : {}),
+            },
+          }
         : { openAICompatible: { redactToolNames } }),
     },
   };

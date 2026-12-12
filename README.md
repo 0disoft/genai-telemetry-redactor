@@ -385,3 +385,11 @@ Package exports point at compiled `dist` JavaScript and declaration files emitte
 from the TypeScript source. The product boundary is already decided: redact
 before export, capture content only by explicit opt-in, and never treat redaction
 as perfect sensitive-data discovery.
+
+### Anthropic telemetry projections (1.10)
+
+For non-streaming calls, set `anthropicMessages: { extendedBlocks: "omit" }`
+in the SDK or `extendedBlocks: "omit"` directly on the Messages adapter.
+User images (JPEG, PNG, GIF or WebP base64, URL, file ID) and documents
+(PDF base64, plain text, URL, file ID) are validated and removed. Keep the
+original exchange for replay. See [block policies](docs/adapters/anthropic-messages-shape.md#optional-block-omission-in-110).
