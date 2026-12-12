@@ -31,6 +31,14 @@ This repository type owns public API surface, package compatibility, semantic ve
 - Package artifacts drift from documented public API.
 - Migration examples contain realistic live-looking credentials or private identifiers.
 
+## 1.10.0
+
+Allow both `150760c6252a` and `203e363943bd` in dashboards filtering the
+default GenAI convention label or source URL during rollout. The six
+official attribute names and types are unchanged. New provider labels
+include `ollama` and `mistral` (formerly `mistral_ai`). Existing labels
+are never rewritten. Keep the earlier filters if rolling back to 1.9.0.
+
 ## 1.9.0
 
 Existing profiles, defaults and redaction outputs require no migration.

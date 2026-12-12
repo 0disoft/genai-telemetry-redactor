@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import {
+  currentStreamBaseline,
   previousStreamBaseline,
   streamDigest,
 } from "./stream-compatibility.js";
@@ -62,6 +63,7 @@ try {
       "1.6.0",
       "1.7.0",
       "1.8.0",
+      "1.9.0",
     ]);
   }
   let currentSpecifier = currentArgument;
@@ -104,14 +106,12 @@ async function verifyStreams(
   const sdk = await import(
     pathToFileURL(path.join(installed, manifest.exports["."].default)).href
   );
+  const baseline = expectedVersions.includes(previousStreamBaseline.version)
+    ? previousStreamBaseline
+    : currentStreamBaseline;
   const result = await streamDigest(sdk.createTelemetryRedactor);
-  if (
-    result.cases !== previousStreamBaseline.cases ||
-    result.sha256 !== previousStreamBaseline.sha256
-  )
-    throw Error(
-      "Packed stream contract differs from " + previousStreamBaseline.version,
-    );
+  if (result.cases !== baseline.cases || result.sha256 !== baseline.sha256)
+    throw Error("Packed stream contract differs from " + baseline.version);
   console.log(
     "Stream compatibility passed: " +
       manifest.version +

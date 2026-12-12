@@ -1,6 +1,6 @@
 export const PINNED_OTEL_GENAI_SEMCONV = {
   repository: "https://github.com/open-telemetry/semantic-conventions-genai",
-  commit: "150760c6252a4bb63c49c9915bad11997d316a15",
+  commit: "203e363943bd35b0f1d32cc9ba8bc17bb64b181d",
   status: "development",
   mappedAttributes: {
     "gen_ai.operation.name": "string",

@@ -141,3 +141,10 @@ export const previousStreamBaseline = {
   cases: 373,
   sha256: "01da13abc48c4c7fba14143519a93ec8e3ec2dd77b784bf1dca457af0949db07",
 };
+
+// Same corpus and event contract. Only the two semconv provenance values changed.
+export const currentStreamBaseline = {
+  version: "1.10.0",
+  cases: 373,
+  sha256: "77fe98444bb002722d66043b11766bd9c08afc588494050d7f8d6933d325d2d7",
+};

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "genai-telemetry-redactor/migration-baseline/v1",
   "package": "genai-telemetry-redactor",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "previousVersion": "0.5.2",
   "contract": {
     "nodeEngine": ">=22.14.0",
@@ -90,6 +90,6 @@
       "report_callback_failed",
       "malformed_tool_arguments"
     ],
-    "otelSemconvCommit": "150760c6252a4bb63c49c9915bad11997d316a15"
+    "otelSemconvCommit": "203e363943bd35b0f1d32cc9ba8bc17bb64b181d"
   }
 }

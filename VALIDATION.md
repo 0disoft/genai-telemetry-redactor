@@ -49,9 +49,9 @@ Unconfigured runner commands must fail, not pass with a fake success.
   consumer import and executable example guards.
 - compatibility: packs the current package and runs the same ESM runtime and
   TypeScript declaration fixture against the pinned npm baseline and current
-  tarball. Checks packed stream events against the reviewed 1.2.0 digest.
-  Pass `--previous-tarball <trusted-1.8.0.tgz>` to install and check the
-  prior 1.x consumer as well. The 1.2.0 through 1.7.0 tarballs are also accepted.
+  tarball. Checks packed stream events against the reviewed 1.10.0 digest.
+  Pass `--previous-tarball <trusted-1.9.0.tgz>` to install and check the
+  prior 1.x consumer as well. The 1.2.0 through 1.8.0 tarballs are also accepted using the original 1.2.0 digest.
 - release-readiness: npm staged-publish blocker check for package metadata,
   required release files, publishing policy, and trusted publishing workflow
   readiness.

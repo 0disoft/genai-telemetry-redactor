@@ -1,6 +1,6 @@
 {
   "name": "genai-telemetry-redactor",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "private": false,
   "description": "Redact sensitive GenAI telemetry before logs, spans, events, and observability export.",
   "type": "module",

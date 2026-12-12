@@ -59,9 +59,13 @@ customer identifiers.
 - Redaction status and warning codes use closed allowlists at the mapper
   boundary. Unknown runtime values are dropped rather than copied into telemetry
   attributes.
-- The mapper records `opentelemetry-semconv-genai-150760c6252a`, the full
+- The mapper records `opentelemetry-semconv-genai-203e363943bd`, the full
   upstream commit URL, and `development` as semconv metadata. This is not a
   stability claim.
+- In `203e363943bd`, use `mistral` for new Mistral labels. Ollama and realtime
+  operation labels are supported by the upstream vocabulary. Use aggregate
+  counts including cached inputs and reasoning outputs when available.
+  Do not sum overlapping categories. No automatic relabeling is performed.
 - The `150760c6252a` adoption reviewed three upstream commits after
   `c26a2c21d1ee`. They changed only dependency manifests and lockfiles under
   reference scenarios. None changed semantic-convention definitions or the six
