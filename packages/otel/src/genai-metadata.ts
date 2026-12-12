@@ -287,12 +287,12 @@ function uniqueSortedWarningCodes(
   let dropped = false;
 
   for (const warning of report.warnings) {
-    if (
-      warning !== null &&
-      typeof warning === "object" &&
-      SAFE_WARNING_CODES.has(warning.code)
-    ) {
-      safeCodes.push(warning.code);
+    const code: unknown =
+      warning !== null && typeof warning === "object"
+        ? Object.getOwnPropertyDescriptor(warning, "code")?.value
+        : undefined;
+    if (typeof code === "string" && SAFE_WARNING_CODES.has(code)) {
+      safeCodes.push(code);
     } else {
       dropped = true;
     }
