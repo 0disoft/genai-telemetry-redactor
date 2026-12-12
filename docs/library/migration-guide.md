@@ -10,6 +10,14 @@ To compare behavior, use synthetic samples and inspect category counts,
 omissions and output shapes. Keep the prior policy and dependency lockfile
 available for rollback. Never export original payloads to compare versions.
 
+## 1.10.1
+
+No application or policy changes are required when upgrading from 1.10.0.
+This patch updates the packaged guides and examples index, fixes links to
+repository-only resources and refreshes build and release tooling. Public
+exports, detector defaults, stream behavior and the Node.js runtime floor
+are unchanged. To roll back, pin 1.10.0 and restore the previous lockfile.
+
 ## 1.10.0
 
 Use `createWindowTextStreamRedactor` only for a single fixed-width custom
