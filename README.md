@@ -196,7 +196,7 @@ SDK. Use `mask` to keep a fixed marker where `omit` would remove a field.
 
 ## Development
 
-Use the versions pinned in [package.json](package.json) and [.bun-version](.bun-version).
+Use the versions pinned in [package.json](package.json) and [.bun-version](https://github.com/0disoft/genai-telemetry-redactor/blob/main/.bun-version).
 Run these checks from a repository checkout.
 
 ```sh
@@ -206,4 +206,4 @@ pnpm run smoke
 pnpm run compatibility
 ```
 
-[Library API](docs/library/public-api.md) · [SDK API](docs/sdk/public-api.md) · [Development](DEVELOPMENT.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
+[Library API](docs/library/public-api.md) · [SDK API](docs/sdk/public-api.md) · [Development](https://github.com/0disoft/genai-telemetry-redactor/blob/main/DEVELOPMENT.md) · [Contributing](https://github.com/0disoft/genai-telemetry-redactor/blob/main/CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
