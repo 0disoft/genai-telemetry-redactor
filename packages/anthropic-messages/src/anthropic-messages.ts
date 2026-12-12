@@ -1,3 +1,4 @@
+import { dataEntries } from "../../core/src/data-array.js";
 import {
   redactJsonLike,
   redactText,
@@ -207,7 +208,7 @@ async function redactMessages(
   }
 
   const messages: unknown[] = [];
-  for (const [index, candidate] of value.entries()) {
+  for (const [index, candidate] of dataEntries(value)) {
     const path = `$.messages[${index}]`;
     if (!isRecord(candidate)) {
       return unsupportedShape(state, path);
@@ -256,13 +257,13 @@ async function redactContentBlocks(
   }
 
   const blocks: unknown[] = [];
-  for (const [index, candidate] of value.entries()) {
+  for (const [index, candidate] of dataEntries(value)) {
     const blockPath = `${path}[${index}]`;
     if (!isRecord(candidate)) {
       return unsupportedShape(state, blockPath);
     }
 
-    switch (candidate.type) {
+    switch (Object.getOwnPropertyDescriptor(candidate, "type")?.value) {
       case "text": {
         const text = await redactTextBlock(candidate, state, blockPath);
         if (!text.ok) {
@@ -315,8 +316,11 @@ async function redactTextBlocks(
   }
 
   const blocks: unknown[] = [];
-  for (const [index, candidate] of value.entries()) {
-    if (!isRecord(candidate) || candidate.type !== "text") {
+  for (const [index, candidate] of dataEntries(value)) {
+    if (
+      !isRecord(candidate) ||
+      Object.getOwnPropertyDescriptor(candidate, "type")?.value !== "text"
+    ) {
       return unsupportedShape(state, `${path}[${index}]`);
     }
     const result = await redactTextBlock(candidate, state, `${path}[${index}]`);

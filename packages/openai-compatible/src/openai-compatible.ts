@@ -1,3 +1,4 @@
+import { dataEntries } from "../../core/src/data-array.js";
 import {
   redactJsonLike,
   redactText,
@@ -228,7 +229,7 @@ async function redactResponseRecord(
   }
 
   const choices: unknown[] = [];
-  for (const [index, choice] of record.choices.entries()) {
+  for (const [index, choice] of dataEntries(record.choices)) {
     if (!isRecord(choice)) {
       return unsupportedShape(state, `$.choices[${index}]`);
     }
@@ -326,7 +327,7 @@ async function redactMessages(
   }
 
   const messages: unknown[] = [];
-  for (const [index, message] of value.entries()) {
+  for (const [index, message] of dataEntries(value)) {
     const result = await redactMessage(message, state, `$.messages[${index}]`);
     if (!result.ok) {
       return result;
@@ -395,7 +396,7 @@ async function redactContent(
 
   if (Array.isArray(value)) {
     const parts: unknown[] = [];
-    for (const [index, part] of value.entries()) {
+    for (const [index, part] of dataEntries(value)) {
       if (!isRecord(part)) {
         return unsupportedShape(state, `${path}[${index}]`);
       }
@@ -442,7 +443,7 @@ async function redactToolCalls(
   }
 
   const toolCalls: unknown[] = [];
-  for (const [index, toolCall] of value.entries()) {
+  for (const [index, toolCall] of dataEntries(value)) {
     if (!isRecord(toolCall)) {
       return unsupportedShape(state, `${path}[${index}]`);
     }
@@ -595,7 +596,7 @@ async function redactStringOrStringArray(
 
   if (Array.isArray(value)) {
     const values: unknown[] = [];
-    for (const [index, item] of value.entries()) {
+    for (const [index, item] of dataEntries(value)) {
       if (typeof item !== "string") {
         return unsupportedShape(state, `$.prompt[${index}]`);
       }
