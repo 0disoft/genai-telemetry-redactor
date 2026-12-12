@@ -66,7 +66,24 @@ export async function verifyConsumerPackage(
   console.log(`Compatibility consumer passed: ${label}`);
 }
 
+function lookupFailure(error: unknown): string {
+  if (error instanceof SyntaxError) return "invalid npm JSON";
+  if (!(error instanceof Error)) return "npm view failed";
+
+  let code: unknown = "code" in error ? error.code : undefined;
+  if ("stdout" in error && typeof error.stdout === "string") {
+    try {
+      code = JSON.parse(error.stdout)?.error?.code ?? code;
+    } catch {
+      // Keep the process status when npm did not emit structured output.
+    }
+  }
+  if (typeof code === "string" && /^E[A-Z0-9_]{2,30}$/.test(code)) return code;
+  return typeof code === "number" ? `npm exit ${code}` : "npm view failed";
+}
+
 export async function waitForPublishedPackage(version: string, attempts = 12) {
+  let lastFailure = "no lookup attempted";
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       const { stdout } = await runNpm(
@@ -77,15 +94,16 @@ export async function waitForPublishedPackage(version: string, attempts = 12) {
         console.log(`Published package is visible: ${PACKAGE_NAME}@${version}`);
         return;
       }
-    } catch {
-      // npm registry metadata can lag briefly after a successful publish.
+      lastFailure = "unexpected version response";
+    } catch (error) {
+      lastFailure = lookupFailure(error);
     }
     if (attempt < attempts) {
       await new Promise((resolve) => setTimeout(resolve, 5_000));
     }
   }
   throw new Error(
-    `published package did not become visible after ${attempts} attempts`,
+    `could not verify ${PACKAGE_NAME}@${version} after ${attempts} attempts: ${lastFailure}`,
   );
 }
 
