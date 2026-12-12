@@ -45,7 +45,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@11.7.0 --activate
+          corepack prepare pnpm@11.28.6 --activate
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
