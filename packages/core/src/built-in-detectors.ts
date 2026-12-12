@@ -83,7 +83,15 @@ export function createRegexDetector(options: RegexDetectorOptions): Detector {
         match = pattern.exec(input)
       ) {
         if (match[0].length === 0) {
-          pattern.lastIndex += 1;
+          // A Unicode scan resumes at the start of a surrogate pair if
+          // lastIndex points between its two code units.
+          const point = input.codePointAt(pattern.lastIndex);
+          pattern.lastIndex +=
+            (pattern.unicode || pattern.unicodeSets) &&
+            point !== undefined &&
+            point > 0xffff
+              ? 2
+              : 1;
           continue;
         }
 

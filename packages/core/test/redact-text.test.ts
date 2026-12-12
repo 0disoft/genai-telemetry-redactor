@@ -835,3 +835,19 @@ describe("redactText", () => {
     expect(JSON.stringify(result)).not.toContain(credentialShapedId);
   });
 });
+
+it.each([/(?=😀)|x/gu, /(?=😀)|x/gv])(
+  "advances over empty Unicode matches before an astral character (%s)",
+  async (pattern) => {
+    const detector = createRegexDetector({
+      id: "unicode",
+      reason: "email",
+      pattern,
+    });
+    const result = await redactText("😀x", {
+      builtInDetectors: false,
+      detectors: [detector],
+    });
+    expect(result).toMatchObject({ ok: true, value: "😀[REDACTED:email]" });
+  },
+);
