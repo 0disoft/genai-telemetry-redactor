@@ -109,7 +109,7 @@ export async function redactOpenAICompatibleRequest<T>(
       return redactResult;
     }
 
-    return success(cloned as T, state);
+    return finishPayload(cloned as T, state);
   } catch (error) {
     if (error === ARRAY_LIMIT_EXCEEDED) {
       const code = "max_array_length_exceeded";
@@ -155,7 +155,7 @@ export async function redactOpenAICompatibleResponse<T>(
       return redactResult;
     }
 
-    return success(cloned as T, state);
+    return finishPayload(cloned as T, state);
   } catch (error) {
     if (error === ARRAY_LIMIT_EXCEEDED) {
       const code = "max_array_length_exceeded";
@@ -820,6 +820,21 @@ function detectorCount(options: RedactionOptions) {
       ? 0
       : (options.builtInDetectors?.length ?? 4);
   return builtInCount + (options.detectors?.length ?? 0);
+}
+
+// Empty provider collections may never enter a core redaction pass.
+function finishPayload<T>(value: T, state: AdapterState): RedactionResult<T> {
+  const aborted = state.redaction.signal?.aborted;
+  if (
+    aborted ||
+    (state.totalDeadlineEpochMs !== undefined &&
+      Date.now() >= state.totalDeadlineEpochMs)
+  ) {
+    const code = aborted ? "redaction_aborted" : "max_total_duration_exceeded";
+    state.warnings.push({ code });
+    return createFailure(state, code, "Provider redaction was interrupted.");
+  }
+  return success(value, state);
 }
 
 function success<T>(value: T, state: AdapterState): RedactionResult<T> {
