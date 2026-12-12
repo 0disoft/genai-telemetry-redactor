@@ -33,7 +33,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@11.7.0 --activate
+          corepack prepare pnpm@11.28.6 --activate
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -76,6 +76,7 @@ jobs:
               [{ data: "Pinned commit", header: true }, result.pinnedCommit],
               [{ data: "Upstream commit", header: true }, result.latestCommit],
               [{ data: "Comparison", header: true }, result.compareUrl],
+              ...result.mappedAttributes.map(({ key, status }) => [key, status]),
             ];
             await core.summary
               .addHeading("OpenTelemetry GenAI semconv drift")

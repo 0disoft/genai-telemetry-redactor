@@ -5,6 +5,7 @@ import type {
 } from "../../core/src/index.js";
 
 type AnthropicMessagesAdapterOptions = {
+  extendedBlocks?: "omit";
   redactToolNames?: boolean;
 };
 

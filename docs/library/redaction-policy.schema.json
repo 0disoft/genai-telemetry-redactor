@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GenAI Telemetry Redactor policy v1",
+  "type": "object",
+  "properties": {
+    "policyVersion": {
+      "const": 1
+    },
+    "builtInDetectors": {
+      "oneOf": [
+        {
+          "const": false
+        },
+        {
+          "type": "array",
+          "items": {
+            "enum": [
+              "email",
+              "bearer_token",
+              "api_key",
+              "url",
+              "jwt",
+              "phone",
+              "payment_card",
+              "ip_address"
+            ]
+          },
+          "maxItems": 256,
+          "uniqueItems": true
+        }
+      ]
+    },
+    "detectorIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+      },
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "scopes": {
+      "type": "object",
+      "properties": {
+        "system": {
+          "$ref": "#/$defs/scope"
+        },
+        "input": {
+          "$ref": "#/$defs/scope"
+        },
+        "output": {
+          "$ref": "#/$defs/scope"
+        },
+        "tool_arguments": {
+          "$ref": "#/$defs/scope"
+        },
+        "tool_result": {
+          "$ref": "#/$defs/scope"
+        }
+      },
+      "additionalProperties": false
+    },
+    "fieldRules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": ["redact", "mask", "omit"]
+          },
+          "path": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "not": {
+                    "const": "**"
+                  }
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": ["action", "path"]
+      },
+      "maxItems": 256
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "maxStringLength": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxTotalStringLength": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxObjectDepth": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxObjectKeys": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxArrayLength": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxTotalNodes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxTotalDetections": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxDetectors": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxDetectorRuns": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxDetectorDurationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxTotalDurationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxStreamBufferLength": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "required": ["policyVersion"],
+  "$defs": {
+    "scope": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "enum": ["redact", "mask", "omit"]
+        },
+        "additionalBuiltIns": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "email",
+              "bearer_token",
+              "api_key",
+              "url",
+              "jwt",
+              "phone",
+              "payment_card",
+              "ip_address"
+            ]
+          },
+          "maxItems": 256
+        }
+      },
+      "additionalProperties": false,
+      "required": ["action"],
+      "if": {
+        "required": ["additionalBuiltIns"]
+      },
+      "then": {
+        "properties": {
+          "action": {
+            "const": "redact"
+          }
+        }
+      }
+    }
+  }
+}

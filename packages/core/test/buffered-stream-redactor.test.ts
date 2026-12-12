@@ -14,6 +14,7 @@ describe("createBufferedTextStreamRedactor", () => {
 
     expect(first.ok).toBe(true);
     expect(second.ok).toBe(true);
+    expect(result.ok).toBe(true);
     if (!first.ok || !second.ok || !result.ok) {
       return;
     }
@@ -24,9 +25,48 @@ describe("createBufferedTextStreamRedactor", () => {
       warningCode: "streaming_content_omitted",
     });
     expect(second.value.content).toBe("");
+    expect(result.value).toBe("Contact [REDACTED:email] before export");
+    expect(result.report.countsByReason).toEqual({ email: 1 });
     expect(result.value).not.toContain("user@example.invalid");
     expect(result.value).toContain("[REDACTED:email]");
     expect(result.report.totalRedactions).toBe(1);
+  });
+
+  it("counts UTF-16 units across pushes and makes overflow terminal", async () => {
+    const input = "👋 a@example.invalid";
+    const limits = { maxStreamBufferLength: input.length };
+    const exact = createBufferedTextStreamRedactor({ limits });
+    const overflow = createBufferedTextStreamRedactor({ limits });
+    for (const stream of [exact, overflow]) {
+      for (const chunk of [
+        input.slice(0, 1),
+        input.slice(1, -1),
+        input.slice(-1),
+      ]) {
+        expect(stream.push(chunk)).toMatchObject({
+          ok: true,
+          value: { content: "", contentOmitted: true },
+          report: { totalRedactions: 0 },
+        });
+      }
+    }
+    expect(await exact.close()).toMatchObject({
+      ok: true,
+      value: "👋 [REDACTED:email]",
+      report: { totalRedactions: 1 },
+    });
+    for (const result of [
+      overflow.push("!"),
+      overflow.push(""),
+      await overflow.close(),
+    ]) {
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "max_stream_buffer_length_exceeded" },
+        report: { status: "failed", totalRedactions: 0 },
+      });
+      expect(result).not.toHaveProperty("value");
+    }
   });
 
   it("fails closed on buffer overflow without returning partial content", async () => {

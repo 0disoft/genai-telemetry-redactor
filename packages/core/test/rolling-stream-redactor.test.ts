@@ -212,6 +212,21 @@ describe("createBuiltInRollingTextStreamRedactor", () => {
     }
   });
 
+  it("invalidates a retained-only push when close overlaps", async () => {
+    const stream = createBuiltInRollingTextStreamRedactor();
+    const [first, second] = await Promise.all([
+      stream.push("pending"),
+      stream.close(),
+    ]);
+    for (const result of [first, second]) {
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "stream_operation_in_progress" },
+      });
+      expect(result).not.toHaveProperty("value");
+    }
+  });
+
   it("keeps terminal close semantics", async () => {
     const stream = createBuiltInRollingTextStreamRedactor();
     const firstClose = await stream.close();
@@ -228,6 +243,30 @@ describe("createBuiltInRollingTextStreamRedactor", () => {
   });
 });
 
+it("retains split scheme chains and extra whitespace up to the exact buffer limit", async () => {
+  const chunks = ["Token ", "  ", "Be", "arer\t", "To", "ken ", "abc", "def"];
+  const limit = chunks.join("").length;
+  const stream = createBuiltInRollingTextStreamRedactor({
+    limits: { maxStreamBufferLength: limit },
+  });
+  let retained = 0;
+  for (const chunk of chunks) {
+    retained += chunk.length;
+    expect(await stream.push(chunk)).toMatchObject({
+      ok: true,
+      value: { content: "", retainedCodeUnits: retained },
+    });
+  }
+  expect(await stream.push(" ")).toMatchObject({
+    ok: true,
+    value: {
+      content:
+        "Token   [REDACTED:bearer_token]\tToken [REDACTED:bearer_token] ",
+      retainedCodeUnits: 0,
+    },
+  });
+});
+
 describe("findBuiltInSafeFlushIndex", () => {
   it("flushes through ordinary whitespace", () => {
     expect(findBuiltInSafeFlushIndex("safe text ")).toBe("safe text ".length);
@@ -241,3 +280,42 @@ describe("findBuiltInSafeFlushIndex", () => {
     },
   );
 });
+
+it.each([
+  ["a.b.c@local user+tag@example.invalid ", "a.b.c@local [REDACTED:email] "],
+  ["https://example.invalid/Bearer ", "[REDACTED:url] "],
+  ["https://example.invalid/path/Token next", "[REDACTED:url] next"],
+  ["Bearer Bearer next", "Bearer [REDACTED:bearer_token] next"],
+])(
+  "preserves exact redaction across every split of %s",
+  async (input, expected) => {
+    for (let split = 0; split <= input.length; split++) {
+      const stream = createBuiltInRollingTextStreamRedactor();
+      const first = await stream.push(input.slice(0, split));
+      const second = await stream.push(input.slice(split));
+      const last = await stream.close();
+      if (!first.ok || !second.ok || !last.ok)
+        throw Error("Unexpected failure");
+      expect(
+        first.value.content + second.value.content + last.value.content,
+      ).toBe(expected);
+    }
+  },
+);
+
+it.each(["push", "close"])(
+  "invalidates an in-flight close when %s overlaps",
+  async (operation) => {
+    const stream = createBuiltInRollingTextStreamRedactor();
+    await stream.push("pending");
+    const closing = stream.close();
+    const other = operation === "push" ? stream.push("more") : stream.close();
+    for (const result of await Promise.all([closing, other])) {
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "stream_operation_in_progress" },
+      });
+      expect(result).not.toHaveProperty("value");
+    }
+  },
+);

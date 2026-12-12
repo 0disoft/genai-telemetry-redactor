@@ -82,6 +82,12 @@ describe("lossless JSON tool arguments", () => {
     if (!result.ok) {
       return;
     }
+    if (typeof result.value !== "string") throw Error("Unexpected omission");
+    const expected = items.map((item, index) =>
+      item.replace(`user${index}@example.invalid`, "[REDACTED:email]"),
+    );
+    expect(result.value).toBe(`[${expected.join(",")}]`);
+    expect(result.report.countsByReason).toEqual({ email: 1_000 });
     expect(result.report.totalRedactions).toBe(1_000);
     expect(result.value).toContain('"id":9007199254740993');
     expect(result.value).toContain('"id":9007199254741992');
@@ -96,5 +102,47 @@ describe("lossless JSON tool arguments", () => {
         builtInDetectors: false,
       }),
     ).rejects.toMatchObject({ code: "unsupported_json_like" });
+  });
+});
+
+it("escapes replacements once while preserving untouched JSON between edits", async () => {
+  const input = String.raw` { "a": "first\u0040example.invalid", "keep": [9007199254740993, -0, 1.2300e+4, "a\u0020b"], "b": ["👋 second@example.invalid!"] } `;
+  const marker = 'masked "value"\\path\nnext';
+  const result = await redactJsonToolArgumentsString(input, {
+    builtInDetectors: ["email"],
+    replacement: () => marker,
+  });
+  if (!result.ok) throw Error(result.error.code);
+  expect(result.value).toBe(
+    String.raw` { "a": "masked \"value\"\\path\nnext", "keep": [9007199254740993, -0, 1.2300e+4, "a\u0020b"], "b": ["👋 masked \"value\"\\path\nnext!"] } `,
+  );
+  if (typeof result.value !== "string") throw Error("Unexpected omission");
+  expect(JSON.parse(result.value)).toMatchObject({
+    a: marker,
+    b: [`👋 ${marker}!`],
+  });
+  expect(result.report.countsByReason).toEqual({ email: 2 });
+});
+
+it("deletes adjacent ranges at every position without reserializing neighboring lexemes", async () => {
+  const input = String.raw`{"a":0,"b":1,"c":9007199254740993,"d":[0,1,-0,3,4,1.20e+4,6],"e":{"x":0,"y":1},"f":"a\u0020b","g":2}`;
+  const result = await redactJsonToolArgumentsString(input, {
+    policyVersion: 1,
+    fieldRules: [
+      ...["a", "b", "g"].map((key) => ({
+        path: [key],
+        action: "omit" as const,
+      })),
+      ...[0, 1, 3, 4, 6].map((i) => ({
+        path: ["d", i],
+        action: "omit" as const,
+      })),
+      { path: ["e", "*"], action: "omit" },
+    ],
+  });
+  expect(result).toMatchObject({
+    ok: true,
+    value: String.raw`{"c":9007199254740993,"d":[-0,1.20e+4],"e":{},"f":"a\u0020b"}`,
+    report: { totalRedactions: 10 },
   });
 });

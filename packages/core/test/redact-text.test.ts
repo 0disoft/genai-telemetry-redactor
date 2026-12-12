@@ -485,31 +485,73 @@ describe("redactText", () => {
     expect(result.report.totalRedactions).toBe(0);
   });
 
-  it("fails closed when an async detector exceeds its timeout", async () => {
-    const detector: Detector = {
-      id: "custom:slow",
-      reasons: ["custom:slow"],
-      detect() {
-        return new Promise(() => undefined);
-      },
-    };
+  it.each([
+    [{ maxDetectorDurationMs: 1 }, 1, "detector_timeout", "custom:slow"],
+    [
+      { maxTotalDurationMs: 50 },
+      50,
+      "max_total_duration_exceeded",
+      "custom:slow-total",
+    ],
+    [
+      { maxDetectorDurationMs: 10, maxTotalDurationMs: 20 },
+      10,
+      "detector_timeout",
+      "custom:slow",
+    ],
+    [
+      { maxDetectorDurationMs: 20, maxTotalDurationMs: 10 },
+      10,
+      "max_total_duration_exceeded",
+      "custom:slow-total",
+    ],
+  ] as const)(
+    "aborts a pending detector at the first deadline for %j",
+    async (limits, delay, code, id) => {
+      vi.useFakeTimers();
+      try {
+        const started = vi.fn();
+        const cancelled = vi.fn();
+        const settled = vi.fn();
+        const detector: Detector = {
+          id,
+          reasons: [id === "custom:slow" ? "custom:slow" : "custom:slow_total"],
+          detect(_input, context) {
+            started(context.deadlineEpochMs);
+            context.signal.addEventListener("abort", cancelled, { once: true });
+            return new Promise(() => undefined);
+          },
+        };
 
-    const result = await redactText("Sensitive user@example.invalid", {
-      builtInDetectors: false,
-      detectors: [detector],
-      limits: {
-        maxDetectorDurationMs: 1,
-      },
-    });
+        const start = Date.now();
+        const pending = redactText("Sensitive user@example.invalid", {
+          builtInDetectors: false,
+          detectors: [detector],
+          limits,
+        });
+        void pending.then(settled);
+        await vi.advanceTimersByTimeAsync(delay - 1);
+        expect(started).toHaveBeenCalledExactlyOnceWith(start + delay);
+        expect(settled).not.toHaveBeenCalled();
+        expect(cancelled).not.toHaveBeenCalled();
 
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-
-    expect(result.error.code).toBe("detector_timeout");
-    expect(JSON.stringify(result)).not.toContain("user@example.invalid");
-  });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(cancelled).toHaveBeenCalledOnce();
+        expect(settled).toHaveBeenCalledOnce();
+        const result = await pending;
+        expect(result).toMatchObject({
+          ok: false,
+          error: { code, detectorId: id },
+          report: { status: "failed" },
+        });
+        expect(result).not.toHaveProperty("value");
+        expect(JSON.stringify(result)).not.toContain("user@example.invalid");
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("passes abort signals and detector deadlines to custom detectors", async () => {
     let sawSignal = false;
@@ -688,36 +730,6 @@ describe("redactText", () => {
     }
   });
 
-  it("aborts async detectors when total operation duration is exceeded", async () => {
-    let detectorStarted = false;
-    const detector: Detector = {
-      id: "custom:slow-total",
-      reasons: ["custom:slow_total"],
-      detect() {
-        detectorStarted = true;
-        return new Promise(() => undefined);
-      },
-    };
-
-    const result = await redactText("Sensitive user@example.invalid", {
-      builtInDetectors: false,
-      detectors: [detector],
-      limits: {
-        maxTotalDurationMs: 50,
-      },
-    });
-
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-
-    expect(result.error.code).toBe("max_total_duration_exceeded");
-    expect(detectorStarted).toBe(true);
-    expect(result.error.detectorId).toBe("custom:slow-total");
-    expect(JSON.stringify(result)).not.toContain("user@example.invalid");
-  });
-
   it("fails closed when detector count exceeds the configured limit", async () => {
     const result = await redactText("Contact user@example.invalid", {
       limits: {
@@ -834,4 +846,49 @@ describe("redactText", () => {
     expect(result.ok).toBe(false);
     expect(JSON.stringify(result)).not.toContain(credentialShapedId);
   });
+});
+
+it.each([/(?=😀)|x/gu, /(?=😀)|x/gv])(
+  "advances over empty Unicode matches before an astral character (%s)",
+  async (pattern) => {
+    const detector = createRegexDetector({
+      id: "unicode",
+      reason: "email",
+      pattern,
+    });
+    const result = await redactText("😀x", {
+      builtInDetectors: false,
+      detectors: [detector],
+    });
+    expect(result).toMatchObject({ ok: true, value: "😀[REDACTED:email]" });
+  },
+);
+
+it.each([
+  ["maxDetectorDurationMs", "detector_timeout"],
+  ["maxTotalDurationMs", "max_total_duration_exceeded"],
+] as const)("preserves long %s deadlines", async (limit, code) => {
+  vi.useFakeTimers();
+  try {
+    const delay = 2_147_483_647 + 100;
+    const detector: Detector = {
+      id: "long-deadline",
+      reasons: ["email"],
+      detect: () => new Promise<Detection[]>(() => {}),
+    };
+    const settled = vi.fn();
+    const result = redactText("sample", {
+      builtInDetectors: false,
+      detectors: [detector],
+      limits: { [limit]: delay },
+    });
+    void result.then(settled);
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toMatchObject({ ok: false, error: { code } });
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

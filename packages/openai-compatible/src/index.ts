@@ -9,3 +9,8 @@ export {
   redactOpenAICompatibleResponse,
   redactOpenAICompatibleStreamEvent,
 } from "./openai-compatible.js";
+
+export {
+  redactOpenAIResponsesRequest,
+  redactOpenAIResponsesResponse,
+} from "./responses.js";

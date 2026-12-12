@@ -5,7 +5,7 @@ Status: Active
 ## Development Contract
 
 Development follows the documented TypeScript library and SDK contracts. Node.js
-`>=22.14.0` is the consumer runtime, pnpm `11.7.0` owns the workspace, and Bun is
+`>=22.14.0` is the consumer runtime, pnpm `11.28.6` owns the workspace, and Bun is
 used only by bounded cross-platform validation scripts where documented. The OTel
 mapper remains SDK-free and pins its upstream semantic-convention provenance.
 

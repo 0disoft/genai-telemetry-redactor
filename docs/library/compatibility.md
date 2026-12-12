@@ -45,5 +45,5 @@ This repository type owns public API surface, package compatibility, semantic ve
 - The release workflow runs the N-1/current-tarball matrix before staging. After
   maintainer 2FA approval, rerunning the workflow applies the same fixture to the
   exact public registry version, with bounded retries for registry propagation.
-- Bun `1.3.14` runs the cross-platform TypeScript automation; Node.js remains the
+- Bun `1.4.3` runs the cross-platform TypeScript automation; Node.js remains the
   consumer runtime under test.

@@ -1,6 +1,6 @@
 {
   "name": "genai-telemetry-redactor",
-  "version": "0.5.2",
+  "version": "1.10.0",
   "private": false,
   "description": "Redact sensitive GenAI telemetry before logs, spans, events, and observability export.",
   "type": "module",
@@ -20,7 +20,7 @@
     "opentelemetry",
     "privacy"
   ],
-  "packageManager": "pnpm@11.7.0",
+  "packageManager": "pnpm@11.28.6",
   "publishConfig": {
     "access": "public",
     "provenance": true
@@ -80,16 +80,18 @@
     "docs": "tsx scripts/check-no-live-secrets.ts --docs-only",
     "migration-check": "tsx scripts/check-migration.ts",
     "otel-semconv:drift": "tsx scripts/check-otel-genai-semconv-drift.ts",
-    "performance": "tsx scripts/check-performance.ts",
+    "detector-quality": "tsx scripts/check-detector-quality.ts",
+    "policy-quality": "tsx scripts/check-policy-quality.ts",
+    "performance": "node --expose-gc --import tsx scripts/check-performance.ts",
     "release-readiness": "tsx scripts/check-release-readiness.ts",
-    "smoke": "vitest run packages/core/test/redact-text.test.ts packages/core/test/redact-json-like.test.ts packages/core/test/buffered-stream-redactor.test.ts packages/core/test/rolling-stream-redactor.test.ts packages/core/test/redaction-profile.test.ts packages/core/test/safe-label.test.ts packages/anthropic-messages/test/anthropic-messages.test.ts packages/openai-compatible/test/openai-compatible.test.ts packages/otel/test/genai-metadata.test.ts packages/otel/test/genai-semconv-conformance.test.ts packages/sdk/test/with-redacted-telemetry.test.ts",
-    "check": "pnpm run format && pnpm run typecheck && pnpm run test && pnpm run contract && pnpm run migration-check && pnpm run performance && pnpm run docs"
+    "smoke": "vitest run packages/core/test/redact-text.test.ts packages/core/test/redact-json-like.test.ts packages/core/test/buffered-stream-redactor.test.ts packages/core/test/rolling-stream-redactor.test.ts packages/core/test/redaction-profile.test.ts packages/core/test/policy-tools.test.ts packages/core/test/safe-label.test.ts packages/anthropic-messages/test/anthropic-messages.test.ts packages/openai-compatible/test/openai-compatible.test.ts packages/openai-compatible/test/responses.test.ts packages/otel/test/apply-redaction-metadata.test.ts packages/sdk/test/telemetry-redactor.test.ts packages/sdk/test/stream.test.ts packages/sdk/test/responses-stream.test.ts packages/otel/test/genai-metadata.test.ts packages/otel/test/genai-semconv-conformance.test.ts packages/sdk/test/with-redacted-telemetry.test.ts",
+    "check": "pnpm run format && pnpm run typecheck && pnpm run test && pnpm run contract && pnpm run migration-check && pnpm run detector-quality && pnpm run policy-quality examples/policy-quality.json && pnpm run performance && pnpm run docs"
   },
   "devDependencies": {
-    "@types/node": "^24.10.0",
-    "prettier": "^3.6.2",
-    "tsx": "^4.20.6",
+    "@types/node": "^24.19.5",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^4.0.6"
+    "vitest": "^4.1.12"
   }
 }

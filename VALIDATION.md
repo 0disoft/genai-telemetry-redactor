@@ -19,6 +19,8 @@ library and SDK scaffold.
 - migration-check
 - compatibility
 - otel-semconv-drift
+- detector-quality
+- policy-quality
 - performance
 - smoke
 - docs
@@ -46,24 +48,37 @@ Unconfigured runner commands must fail, not pass with a fake success.
   package export-surface, public API documentation, dry-run artifact, and packed
   consumer import and executable example guards.
 - compatibility: packs the current package and runs the same ESM runtime and
-  TypeScript declaration fixture against the pinned N-1 npm release and current
-  tarball.
+  TypeScript declaration fixture against the pinned npm baseline and current
+  tarball. Checks packed stream events against the reviewed 1.10.0 digest.
+  Pass `--previous-tarball <trusted-1.9.0.tgz>` to install and check the
+  prior 1.x consumer as well. The 1.2.0 through 1.8.0 tarballs are also accepted using the original 1.2.0 digest.
 - release-readiness: npm staged-publish blocker check for package metadata,
   required release files, publishing policy, and trusted publishing workflow
   readiness.
 - otel-semconv-drift: compare the pinned OpenTelemetry GenAI semantic-convention
   commit with upstream `main`. This validation requires network access and reports
-  drift without changing the pin.
+  drift without changing the pin. It compares mapped definition blocks in
+  both exact registry snapshots and reports changed, unchanged or missing keys.
+- detector-quality: verify exact synthetic ranges, replacements, per-category
+  precision, recall, F1 and overlap outcomes.
+- policy-quality: run the synthetic policy acceptance suite with
+  `pnpm run policy-quality examples/policy-quality.json`. See
+  [suite format and exit codes](docs/library/public-api.md#policy-tools-in-19).
 - performance: run bounded synthetic 16 KiB text, 100-item nested tool-argument,
   whitespace-rich rolling-stream, and one-code-unit whitespace-free rolling-stream
-  benchmarks and fail on coarse median or p95 regression ceilings. An optional
+  benchmarks plus profile, object-key, sparse, dense, adapter, provider stream and async cases.
+  Include indexed and dense field policies, plus buffered and incremental
+  multi-tool total and seal latency.
+  Check median and p95 ceilings and sample heap growth. The performance
+  command enables Node GC for separate open-tool heap diagnostics. An optional
   `--output artifacts/<file>.json` argument writes bounded trend evidence without
-  payload content.
+  payload content. Use `--compare artifacts/<file>.json` for a matching sample.
 - docs: live-looking secret guard for documentation surfaces.
 - smoke: focused core text, JSON-like redaction, buffered and built-in rolling
   streams, reusable profile, provider adapters, OTel metadata mapper, and SDK
-  wrapper smoke tests.
-- check: format, typecheck, test, contract, and docs.
+  wrapper and provider stream smoke tests.
+- check: format, typecheck, test, contract, migration-check, detector-quality, policy-quality,
+  performance, and docs.
 
 ## Hygiene Validation
 

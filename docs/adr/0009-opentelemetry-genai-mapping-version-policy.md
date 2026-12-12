@@ -12,8 +12,8 @@ explicit.
 
 The mapper records the upstream OpenTelemetry GenAI semantic-convention source
 as Development, not stable. The default mapper label is
-`opentelemetry-semconv-genai-150760c6252a`, the status is `development`, and the
-source URL pins commit `150760c6252a4bb63c49c9915bad11997d316a15` in
+`opentelemetry-semconv-genai-203e363943bd`, the status is `development`, and the
+source URL pins commit `203e363943bd35b0f1d32cc9ba8bc17bb64b181d` in
 `open-telemetry/semantic-conventions-genai`.
 
 This label is a mapping provenance marker, not a compatibility promise that the
@@ -41,6 +41,13 @@ The `150760c6252a` review covered the three upstream commits after
 reference scenarios. Semantic-convention definitions and the mapper's six
 official attribute names and value types did not change, so this adoption
 updates provenance without adding or removing mapper output.
+
+The [203e363943bd review](https://github.com/open-telemetry/semantic-conventions-genai/compare/150760c6252a4bb63c49c9915bad11997d316a15...203e363943bd35b0f1d32cc9ba8bc17bb64b181d)
+retains all six keys, their types and Development status. The provider and
+operation vocabularies changed, the request model example changed form,
+and token descriptions now clarify aggregation across modalities. The
+response model definition is unchanged. Keep caller labels verbatim and
+do not infer totals from potentially overlapping breakdowns.
 
 ## Consequences
 

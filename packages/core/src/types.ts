@@ -2,9 +2,28 @@ import type { RedactionWarningCode } from "./warning-codes.js";
 
 export type { RedactionWarningCode } from "./warning-codes.js";
 
-export type BuiltInDetectorName = "email" | "bearer_token" | "api_key" | "url";
+export type BuiltInDetectorName =
+  | "email"
+  | "bearer_token"
+  | "api_key"
+  | "url"
+  | "jwt"
+  | "phone"
+  | "payment_card"
+  | "ip_address";
 
-export type RedactionReason = BuiltInDetectorName | `custom:${string}`;
+export type ContentScope =
+  "system" | "input" | "output" | "tool_arguments" | "tool_result";
+type StructuralAction = { readonly action: "omit" | "mask" | "redact" };
+export type ScopePolicy = StructuralAction & {
+  readonly additionalBuiltIns?: readonly BuiltInDetectorName[];
+};
+export type FieldRule = StructuralAction & {
+  readonly path: readonly (string | number)[];
+};
+
+export type RedactionReason =
+  BuiltInDetectorName | "field" | "omitted" | `custom:${string}`;
 
 export type Detection = {
   reason: RedactionReason;
@@ -13,6 +32,7 @@ export type Detection = {
 };
 
 export type DetectionContext = {
+  scope?: ContentScope;
   detectorId: string;
   inputLength: number;
   signal: AbortSignal;
@@ -52,7 +72,73 @@ export type RedactionLimits = {
   maxStreamBufferLength?: number;
 };
 
+// A runtime action that can both delete and retain a property cannot
+// guarantee the presence of that property in the projected result.
+type DynamicAction<R extends FieldRule> = R extends FieldRule
+  ? "omit" extends R["action"]
+    ? Exclude<R["action"], "omit">
+    : never
+  : never;
+
+type ChildRule<R, K> = R extends {
+  path: readonly [infer Head, ...infer Tail];
+  action: infer A;
+}
+  ? Head extends "*" | K | (K extends number ? `${K}` : never)
+    ? { path: Tail; action: A }
+    : never
+  : never;
+
+type Projected<T, R> = [R] extends [never]
+  ? Redacted<T>
+  : T extends readonly (infer E)[]
+    ? readonly (Redacted<E> | ProjectedValue<E, ChildRule<R, number>>)[]
+    : T extends object
+      ? {
+          [
+            K in keyof T as Extract<
+              ChildRule<R, K>,
+              { path: []; action: "omit" }
+            > extends never
+              ? K
+              : never
+          ]: ProjectedValue<T[K], ChildRule<R, K>>;
+        }
+      : Redacted<T>;
+
+type ProjectedValue<T, R> =
+  Extract<R, { path: []; action: "redact" | "mask" }> extends never
+    ? Projected<T, R>
+    : Projected<T, R> | string;
+
+export type Redacted<
+  T,
+  Rules extends readonly FieldRule[] = [],
+> = Rules extends readonly []
+  ? PlainRedacted<T>
+  : number extends
+        | Rules["length"]
+        | Rules[number]["path"]["length"]
+        | Rules[number]["path"][number]
+    ? unknown
+    : string extends Rules[number]["path"][number]
+      ? unknown
+      : [DynamicAction<Rules[number]>] extends [never]
+        ? Projected<T, Rules[number]>
+        : unknown;
+
+type PlainRedacted<T> = T extends string
+  ? string
+  : T extends number | boolean | null | undefined
+    ? T
+    : T extends object
+      ? { [K in keyof T]: Redacted<T[K]> }
+      : unknown;
+
 export type RedactionOptions = {
+  policyVersion?: 1;
+  fieldRules?: readonly FieldRule[];
+  scopes?: Readonly<Partial<Record<ContentScope, ScopePolicy>>>;
   builtInDetectors?: readonly BuiltInDetectorName[] | false;
   detectors?: readonly Detector[];
   limits?: RedactionLimits;
@@ -76,6 +162,15 @@ export type RedactionReport = {
 };
 
 export type RedactionTimings = {
+  stream?: {
+    peakActiveParts: number;
+    peakRetainedLength: number;
+    peakPendingOutputLength: number;
+    completedParts: number;
+    firstOutputReadyMs?: number;
+    providerWaitMs: number;
+    toolProcessingMs: number;
+  };
   durationMs?: number;
   detectorDurationMs?: number;
   detectorRuns?: number;

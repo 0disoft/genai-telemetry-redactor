@@ -60,3 +60,16 @@ mutually exclusive, and neither adapter may override core detector policy.
 - Unknown blocks are returned after incomplete inspection.
 - Tool input or result failure returns a partial provider payload.
 - Provider-specific options weaken caller-owned detector policy.
+
+## Amendment for 1.10
+
+The [explicit omission policy](../adapters/anthropic-messages-shape.md#optional-block-omission-in-110)
+allows a telemetry-only projection of the specified media and assistant
+thinking variants. Reasoning, signatures and opaque data are never replayed
+from projections, decrypted or interpreted. Keep full protocol data separate.
+Default rejection and the stream contract are unchanged.
+
+Search and server tools follow the [same bounded omission decision](../adapters/anthropic-messages-shape.md#search-and-server-blocks).
+Queries, snippets, opaque results, execution outputs and identifiers all
+disappear together. This is deliberately narrower than the provider API.
+Ordinary client-side tool use and results keep their separate policies.

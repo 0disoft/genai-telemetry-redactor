@@ -9,8 +9,7 @@ import type {
   RedactionWarning,
   SafeRedactionError,
 } from "./types.js";
-
-const DEFAULT_MAX_STREAM_BUFFER_LENGTH = 65_536;
+import { DEFAULT_MAX_STREAM_BUFFER_LENGTH } from "./execution-budget.js";
 
 export type BufferedTextStreamChunk = {
   content: "";
@@ -51,6 +50,16 @@ export function createBufferedTextStreamRedactor(
           "Streaming redaction cannot accept chunks after close.",
           [{ code: "stream_closed" }],
         );
+      }
+
+      if (options.signal?.aborted) {
+        buffer = "";
+        failed = streamFailure(
+          "redaction_aborted",
+          "Buffered stream redaction was aborted.",
+          [{ code: "redaction_aborted" }],
+        );
+        return failed;
       }
 
       if (typeof chunk !== "string") {

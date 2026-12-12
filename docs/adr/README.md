@@ -27,6 +27,13 @@ LLM prompt, completion, and tool argument content before telemetry export.
 - 0015: Redaction profile composition policy.
 - 0016: Anthropic Messages adapter boundary.
 - 0017: Built-in whitespace-boundary streaming policy.
+- 0018: [Provider event streams](0018-provider-streams.md).
+- 0019: [Versioned projections and part delivery](0019-versioned-projections.md).
+- 0021: [Incremental tool arguments](0021-incremental-tool-arguments.md).
+- 0022: [Responses streams](0022-responses-streams.md).
+- 0020: [Independent provider parts](0020-independent-provider-parts.md).
+- 0023: [Metadata-only OpenTelemetry](0023-metadata-only-otel.md).
+- 0024: [Fixed-width window detectors](0024-window-detectors.md).
 - 0000: Template for future decisions.
 
 ## Source of Truth

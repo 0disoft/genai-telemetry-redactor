@@ -74,7 +74,7 @@ describe("mapRedactionReportToGenAIMetadata", () => {
 
     expect(result.attributes).toMatchObject({
       "genai_redactor.otel.genai.semconv.label":
-        "opentelemetry-semconv-genai-150760c6252a",
+        "opentelemetry-semconv-genai-203e363943bd",
       "genai_redactor.otel.genai.semconv.status": "development",
       "genai_redactor.content_capture.enabled": false,
       "genai_redactor.redaction.status": "redacted",
@@ -296,4 +296,28 @@ describe("mapRedactionReportToGenAIMetadata", () => {
       "report.warnings",
     ]);
   });
+});
+
+it("only maps warning codes from own data properties", () => {
+  let reads = 0;
+  const report: RedactionReport = {
+    status: "unchanged",
+    totalRedactions: 0,
+    countsByReason: {},
+    warnings: [
+      {
+        get code(): "stream_closed" {
+          reads++;
+          return "stream_closed";
+        },
+      },
+      { code: "redaction_aborted" },
+    ],
+  };
+  const metadata = mapRedactionReportToGenAIMetadata(report);
+  expect(reads).toBe(0);
+  expect(metadata.attributes["genai_redactor.redaction.warning_codes"]).toEqual(
+    ["redaction_aborted"],
+  );
+  expect(metadata.droppedMetadataKeys).toEqual(["report.warnings"]);
 });

@@ -9,7 +9,8 @@ logging and observability means the library contract for safe telemetry emission
 
 The core rule is simple: raw prompts, completions, tool arguments, API keys, bearer
 tokens, customer identifiers, and private URLs must not be logged or exported by
-default. Safe telemetry is metadata-first and content capture is opt-in after
+default. The OTel mapper and writer accept metadata only under [ADR 0023](../adr/0023-metadata-only-otel.md).
+Any separate application-owned content export requires explicit opt-in after
 redaction.
 
 ## Required Decisions

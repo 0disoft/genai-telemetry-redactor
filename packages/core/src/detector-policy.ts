@@ -1,4 +1,8 @@
-import { createBuiltInDetectors } from "./built-in-detectors.js";
+import {
+  ALL_BUILT_INS,
+  DEFAULT_BUILT_INS,
+  plannedBuiltIn,
+} from "./built-in-detectors.js";
 import { isSafeTelemetryLabel } from "./safe-label.js";
 import type {
   BuiltInDetectorName,
@@ -7,23 +11,31 @@ import type {
   RedactionReason,
   RedactionWarning,
   SafeRedactionError,
+  ScopePolicy,
 } from "./types.js";
 
-const DEFAULT_BUILT_IN_DETECTORS: readonly BuiltInDetectorName[] = [
-  "email",
-  "bearer_token",
-  "api_key",
-  "url",
-];
-const BUILT_IN_REASONS = new Set<RedactionReason>(DEFAULT_BUILT_IN_DETECTORS);
+const BUILT_IN_REASONS = new Set<RedactionReason>([
+  ...ALL_BUILT_INS,
+  "field",
+  "omitted",
+]);
 const SAFE_CUSTOM_REASON_PATTERN = /^custom:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export type DetectorResolution =
-  | { ok: true; value: Detector[] }
+  | { ok: true; value: readonly Detector[] }
   | {
       ok: false;
       error: Pick<SafeRedactionError, "code" | "message" | "detectorId">;
     };
+
+// Only frozen, validated plans are reused. Never cache by mutable caller options.
+const plans = new WeakSet<readonly Detector[]>();
+const defaultPlan = Object.freeze(DEFAULT_BUILT_INS.map(plannedBuiltIn));
+plans.add(defaultPlan);
+
+export function snapshotDetectors(detectors: readonly Detector[]) {
+  return plans.has(detectors) ? detectors : Object.freeze([...detectors]);
+}
 
 export function resolveDetectors(
   options: RedactionOptions,
@@ -48,9 +60,7 @@ function resolveDetectorsInternal(
   }
 
   const builtInNames: readonly BuiltInDetectorName[] =
-    builtInSelection === false
-      ? []
-      : (builtInSelection ?? DEFAULT_BUILT_IN_DETECTORS);
+    builtInSelection === false ? [] : (builtInSelection ?? DEFAULT_BUILT_INS);
 
   for (const name of builtInNames) {
     if (!isBuiltInDetectorName(name)) {
@@ -63,6 +73,14 @@ function resolveDetectorsInternal(
   const customDetectors = options.detectors ?? [];
   if (!Array.isArray(customDetectors)) {
     return invalidOptions("Custom detectors must be provided as an array.");
+  }
+
+  if (builtInSelection === undefined && customDetectors.length === 0) {
+    return { ok: true, value: defaultPlan };
+  }
+
+  if (builtInSelection === false && plans.has(customDetectors)) {
+    return { ok: true, value: customDetectors };
   }
 
   const normalizedCustomDetectors: Detector[] = [];
@@ -103,29 +121,58 @@ function resolveDetectorsInternal(
     );
   }
 
-  return {
+  const plan = Object.freeze([
+    ...builtInNames.map(plannedBuiltIn),
+    ...normalizedCustomDetectors,
+  ]);
+  plans.add(plan);
+  return { ok: true, value: plan };
+}
+
+// The base plan remains on the operation budget. Each frozen scope owns a
+// separate extension, so switching scopes never replaces the base selection.
+const extensions = new WeakMap<
+  ScopePolicy,
+  { base: readonly Detector[]; result: DetectorResolution }
+>();
+
+export function scopedDetectors(
+  base: DetectorResolution,
+  policy?: ScopePolicy,
+): DetectorResolution {
+  if (!base.ok || !policy?.additionalBuiltIns?.length) return base;
+  const cached = extensions.get(policy);
+  if (cached?.base === base.value) return cached.result;
+  const combined = [...base.value];
+  for (const name of policy.additionalBuiltIns) {
+    const detector = plannedBuiltIn(name);
+    if (combined.includes(detector)) continue;
+    if (combined.some((existing) => existing.id === detector.id))
+      return invalidOptions(
+        "A scoped detector conflicts with a configured detector.",
+      );
+    combined.push(detector);
+  }
+  const result: DetectorResolution = {
     ok: true,
-    value: [
-      ...createBuiltInDetectors(builtInNames),
-      ...normalizedCustomDetectors,
-    ],
+    value: Object.freeze(combined),
   };
+  if (Object.isFrozen(policy) && Object.isFrozen(policy.additionalBuiltIns))
+    extensions.set(policy, { base: base.value, result });
+  return result;
 }
 
 export function isSafeReason(value: unknown): value is RedactionReason {
   return (
     typeof value === "string" &&
     (BUILT_IN_REASONS.has(value as RedactionReason) ||
-      SAFE_CUSTOM_REASON_PATTERN.test(value))
+      (SAFE_CUSTOM_REASON_PATTERN.test(value) &&
+        isSafeTelemetryLabel(value.slice("custom:".length))))
   );
 }
 
 export function safeReplacementReason(reason: RedactionReason): string {
-  if (BUILT_IN_REASONS.has(reason)) {
-    return reason;
-  }
-
-  return SAFE_CUSTOM_REASON_PATTERN.test(reason) ? reason : "custom";
+  return isSafeReason(reason) ? reason : "custom";
 }
 
 export function safeWarningReasonFields(
@@ -144,12 +191,12 @@ function invalidOptions(message: string): DetectorResolution {
   };
 }
 
-function isBuiltInDetectorName(value: unknown): value is BuiltInDetectorName {
+export function isBuiltInDetectorName(
+  value: unknown,
+): value is BuiltInDetectorName {
   return (
-    value === "email" ||
-    value === "bearer_token" ||
-    value === "api_key" ||
-    value === "url"
+    typeof value === "string" &&
+    ALL_BUILT_INS.includes(value as BuiltInDetectorName)
   );
 }
 

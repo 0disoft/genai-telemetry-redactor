@@ -4,6 +4,7 @@ import path from "node:path";
 
 import {
   createPerformanceResult,
+  comparePerformance,
   evaluatePerformanceResults,
   percentile,
   resolvePerformanceOutputPath,
@@ -120,4 +121,30 @@ describe("performance baseline", () => {
       ),
     ).toThrow("performance output must be a JSON file under artifacts/");
   });
+});
+
+it("compares matching samples and rejects different runtimes or workloads", () => {
+  const sample = { iterations: 40, medianMs: 2, p95Ms: 5, maxMs: 10 };
+  const previous = createPerformanceResult({ text: sample });
+  const current = createPerformanceResult({
+    text: { ...sample, medianMs: 1, p95Ms: 6 },
+  });
+  expect(comparePerformance(current, previous)).toEqual({
+    text: { medianPercent: -50, p95Percent: 20 },
+  });
+  expect(() =>
+    comparePerformance(
+      current,
+      createPerformanceResult({ text: sample }, { nodeVersion: "other" }),
+    ),
+  ).toThrow();
+  expect(() =>
+    comparePerformance(current, createPerformanceResult({})),
+  ).toThrow();
+  expect(() =>
+    comparePerformance(
+      current,
+      createPerformanceResult({ text: { ...sample, iterations: 1 } }),
+    ),
+  ).toThrow();
 });
