@@ -1,6 +1,11 @@
 import {
   cloneRecord,
   invalidRecordPath,
+  isOptionalBoolean,
+  isOptionalFiniteNumber,
+  isOptionalInteger,
+  isOptionalString,
+  isOptionalStringOrNull,
   isRecord,
   type MutableRecord,
 } from "../../core/src/adapter-record.js";
@@ -716,30 +721,5 @@ function unsupportedShape<T>(
     state,
     "unsupported_provider_shape",
     "Unsupported Anthropic Messages shape; content-bearing fields were not exported.",
-  );
-}
-
-function isOptionalString(value: unknown): boolean {
-  return value === undefined || typeof value === "string";
-}
-
-function isOptionalStringOrNull(value: unknown): boolean {
-  return value === undefined || value === null || typeof value === "string";
-}
-
-function isOptionalBoolean(value: unknown): boolean {
-  return value === undefined || typeof value === "boolean";
-}
-
-function isOptionalFiniteNumber(value: unknown): boolean {
-  return (
-    value === undefined || (typeof value === "number" && Number.isFinite(value))
-  );
-}
-
-function isOptionalInteger(value: unknown): boolean {
-  return (
-    value === undefined ||
-    (typeof value === "number" && Number.isInteger(value))
   );
 }
