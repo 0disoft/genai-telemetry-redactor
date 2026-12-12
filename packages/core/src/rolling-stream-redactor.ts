@@ -234,10 +234,10 @@ export function createBuiltInRollingTextStreamRedactor(
 
       operationInProgress = true;
       const operationGeneration = generation;
-      closed = true;
       try {
         return await redactPrefix(buffer, "", true, operationGeneration);
       } finally {
+        closed = true;
         if (generation === operationGeneration) {
           operationInProgress = false;
         }

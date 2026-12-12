@@ -262,3 +262,20 @@ it.each([
     }
   },
 );
+
+it.each(["push", "close"])(
+  "invalidates an in-flight close when %s overlaps",
+  async (operation) => {
+    const stream = createBuiltInRollingTextStreamRedactor();
+    await stream.push("pending");
+    const closing = stream.close();
+    const other = operation === "push" ? stream.push("more") : stream.close();
+    for (const result of await Promise.all([closing, other])) {
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "stream_operation_in_progress" },
+      });
+      expect(result).not.toHaveProperty("value");
+    }
+  },
+);
