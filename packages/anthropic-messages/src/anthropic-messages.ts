@@ -1,4 +1,10 @@
 import {
+  cloneRecord,
+  invalidRecordPath,
+  isRecord,
+  type MutableRecord,
+} from "../../core/src/adapter-record.js";
+import {
   createFailure,
   failureFromResult,
   success,
@@ -23,7 +29,6 @@ import {
 } from "../../core/src/report.js";
 import type { AnthropicMessagesOptions } from "./types.js";
 
-type MutableRecord = Record<string, unknown>;
 type MessageRole = "assistant" | "user";
 type ContentBoundary = "request" | "response";
 
@@ -672,25 +677,8 @@ function validateAllowedKeys(
   state: AdapterState,
   path: string,
 ): RedactionResult<void> {
-  const prototype = Object.getPrototypeOf(record);
-  if (prototype !== Object.prototype && prototype !== null) {
-    return unsupportedShape(state, path);
-  }
-  const keys = Reflect.ownKeys(record);
-  const descriptors = Object.getOwnPropertyDescriptors(record);
-  for (const [index, key] of keys.entries()) {
-    if (typeof key !== "string") {
-      return unsupportedShape(state, `${path}.{${index}}`);
-    }
-    const descriptor = descriptors[key];
-    if (
-      !descriptor?.enumerable ||
-      !("value" in descriptor) ||
-      !allowedKeys.has(key)
-    ) {
-      return unsupportedShape(state, `${path}.{${index}}`);
-    }
-  }
+  const invalidPath = invalidRecordPath(record, allowedKeys, path);
+  if (invalidPath !== undefined) return unsupportedShape(state, invalidPath);
   return success(undefined, state);
 }
 
@@ -719,27 +707,6 @@ function unsupportedShape<T>(
     "unsupported_provider_shape",
     "Unsupported Anthropic Messages shape; content-bearing fields were not exported.",
   );
-}
-
-function isRecord(value: unknown): value is MutableRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function cloneRecord<T extends MutableRecord>(value: T): T {
-  const clone: MutableRecord = {};
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  for (const key of Object.keys(descriptors)) {
-    const descriptor = descriptors[key];
-    if (descriptor && "value" in descriptor && descriptor.value !== undefined) {
-      Object.defineProperty(clone, key, {
-        configurable: true,
-        enumerable: true,
-        writable: true,
-        value: descriptor.value,
-      });
-    }
-  }
-  return clone as T;
 }
 
 function isOptionalString(value: unknown): boolean {
