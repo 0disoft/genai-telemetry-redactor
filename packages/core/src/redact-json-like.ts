@@ -30,7 +30,8 @@ type TraversalState = {
   warnings: RedactionWarning[];
   reportAccumulator: RedactionReportAccumulator;
   seen: WeakSet<object>;
-  completed: WeakMap<object, unknown>;
+  completed: WeakMap<object, { clone: unknown; height: number }>;
+  deepestObject: number;
   startedAtMs: number;
   totalDeadlineEpochMs: number | undefined;
   limits: Required<
@@ -74,7 +75,8 @@ export async function redactJsonLike<T>(
     warnings,
     reportAccumulator: createRedactionReportAccumulator(),
     seen: new WeakSet<object>(),
-    completed: new WeakMap<object, unknown>(),
+    completed: new WeakMap(),
+    deepestObject: 0,
     startedAtMs,
     totalDeadlineEpochMs: totalDeadlineEpochMsFromOptions(startedAtMs, options),
     limits: {
@@ -233,11 +235,9 @@ async function visit(
   }
 
   const completed = state.completed.get(value);
-  if (completed !== undefined) {
-    return unchanged(completed, state);
-  }
-
-  if (depth >= state.limits.maxObjectDepth) {
+  // A shared subtree may be attached farther from the root on this path.
+  const deepest = depth + (completed?.height ?? 0);
+  if (deepest >= state.limits.maxObjectDepth) {
     state.warnings.push({ code: "max_object_depth_exceeded", path });
     return createTraversalFailure(
       state,
@@ -246,6 +246,13 @@ async function visit(
     );
   }
 
+  if (completed !== undefined) {
+    state.deepestObject = Math.max(state.deepestObject, deepest);
+    return unchanged(completed.clone, state);
+  }
+
+  const previousDeepest = state.deepestObject;
+  state.deepestObject = depth;
   state.seen.add(value);
   try {
     let result: RedactionResult<unknown[] | JsonLikeRecord>;
@@ -263,11 +270,15 @@ async function visit(
     }
 
     if (result.ok) {
-      state.completed.set(value, result.value);
+      state.completed.set(value, {
+        clone: result.value,
+        height: state.deepestObject - depth,
+      });
     }
 
     return result;
   } finally {
+    state.deepestObject = Math.max(previousDeepest, state.deepestObject);
     state.seen.delete(value);
   }
 }

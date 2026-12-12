@@ -513,3 +513,29 @@ describe("redactJsonLike", () => {
     expect(JSON.stringify(result)).not.toContain("user@example.invalid");
   });
 });
+
+it("checks shared subtree depth independently of key order", async () => {
+  const leaf = { text: "a@example.invalid" };
+  const branch = [leaf];
+  const nested = { branch };
+  for (const input of [
+    { leaf, branch, nested },
+    { nested, branch, leaf },
+  ]) {
+    const result = await redactJsonLike(input, {
+      limits: { maxObjectDepth: 3 },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "max_object_depth_exceeded" },
+    });
+    const allowed = await redactJsonLike(input, {
+      limits: { maxObjectDepth: 4 },
+    });
+    expect(allowed).toMatchObject({ ok: true, report: { totalRedactions: 1 } });
+    if (allowed.ok) {
+      expect(allowed.value.nested.branch).toBe(allowed.value.branch);
+      expect(allowed.value.branch[0]).toBe(allowed.value.leaf);
+    }
+  }
+});
