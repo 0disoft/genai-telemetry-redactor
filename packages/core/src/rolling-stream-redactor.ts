@@ -76,6 +76,9 @@ export function createBuiltInRollingTextStreamRedactor(
     detectorRuns: 0,
     redactionDurationMs: 0,
   };
+  // Keep the already scanned scheme chain (including its trailing whitespace)
+  // separate from the unfinished word that the next chunk can still change.
+  let schemeChain = "";
   let buffer = "";
   let failed: RedactionResult<never> | undefined;
   let closed = false;
@@ -86,6 +89,7 @@ export function createBuiltInRollingTextStreamRedactor(
     code: SafeRedactionError["code"],
     message: string,
   ): RedactionResult<never> => {
+    schemeChain = "";
     buffer = "";
     failed = streamFailure(code, message, [{ code }]);
     return failed;
@@ -101,12 +105,11 @@ export function createBuiltInRollingTextStreamRedactor(
 
   const redactPrefix = async (
     prefix: string,
-    suffix: string,
     final: boolean,
     operationGeneration: number,
   ): Promise<RedactionResult<RollingTextStreamChunk>> => {
     if (prefix.length === 0 && !final) {
-      return retainedChunk(buffer.length);
+      return retainedChunk(schemeChain.length + buffer.length);
     }
 
     const budgetFailure = checkBudgetBeforeDetectorRun(
@@ -126,6 +129,7 @@ export function createBuiltInRollingTextStreamRedactor(
       return failed ?? rejectConcurrentOperation();
     }
     if (!result.ok) {
+      schemeChain = "";
       buffer = "";
       failed = result;
       return result;
@@ -134,13 +138,12 @@ export function createBuiltInRollingTextStreamRedactor(
     budgets.totalRedactions += result.report.totalRedactions;
     budgets.detectorRuns += result.report.timings?.detectorRuns ?? 0;
     budgets.redactionDurationMs += result.report.timings?.durationMs ?? 0;
-    buffer = suffix;
     return {
       ...result,
       value: {
         content: result.value,
         final,
-        retainedCodeUnits: suffix.length,
+        retainedCodeUnits: schemeChain.length + buffer.length,
       },
     };
   };
@@ -190,7 +193,8 @@ export function createBuiltInRollingTextStreamRedactor(
         }
 
         const chunkHasWhitespace = WHITESPACE.test(chunk);
-        const candidateLength = buffer.length + chunk.length;
+        const candidateLength =
+          schemeChain.length + buffer.length + chunk.length;
         if (!chunkHasWhitespace && candidateLength > maxStreamBufferLength) {
           return failTerminal(
             "max_stream_buffer_length_exceeded",
@@ -198,25 +202,36 @@ export function createBuiltInRollingTextStreamRedactor(
           );
         }
 
-        const candidateBuffer = buffer + chunk;
-        const flushIndex = chunkHasWhitespace
-          ? findBuiltInSafeFlushIndex(candidateBuffer)
-          : 0;
-        const retainedSuffix = candidateBuffer.slice(flushIndex);
-        if (retainedSuffix.length > maxStreamBufferLength) {
+        if (!chunkHasWhitespace) {
+          buffer += chunk;
+          return await redactPrefix("", false, operationGeneration);
+        }
+        const candidate = buffer + chunk;
+        // Leading whitespace extends the previous separator. If every new
+        // complete word is another scheme, the whole chain stays pending.
+        const scan = schemeChain ? candidate.trimStart() : candidate;
+        const boundary = findBuiltInSafeFlushIndex(scan);
+        const split =
+          boundary === 0 ? 0 : candidate.length - scan.length + boundary;
+        const flushed = split === 0 ? 0 : schemeChain.length + split;
+        if (candidateLength - flushed > maxStreamBufferLength) {
           return failTerminal(
             "max_stream_buffer_length_exceeded",
             "Rolling stream redaction exceeded the configured retained buffer length.",
           );
         }
-        buffer = candidateBuffer;
-
-        return await redactPrefix(
-          buffer.slice(0, flushIndex),
-          retainedSuffix,
-          false,
-          operationGeneration,
-        );
+        const prefix =
+          split === 0 ? "" : schemeChain + candidate.slice(0, split);
+        let wordStart = candidate.length;
+        while (
+          wordStart > split &&
+          !WHITESPACE.test(candidate.charAt(wordStart - 1))
+        )
+          wordStart--;
+        schemeChain =
+          (split === 0 ? schemeChain : "") + candidate.slice(split, wordStart);
+        buffer = candidate.slice(wordStart);
+        return await redactPrefix(prefix, false, operationGeneration);
       } finally {
         if (generation === operationGeneration) {
           operationInProgress = false;
@@ -241,7 +256,10 @@ export function createBuiltInRollingTextStreamRedactor(
       operationInProgress = true;
       const operationGeneration = generation;
       try {
-        return await redactPrefix(buffer, "", true, operationGeneration);
+        const prefix = schemeChain + buffer;
+        schemeChain = "";
+        buffer = "";
+        return await redactPrefix(prefix, true, operationGeneration);
       } finally {
         closed = true;
         if (generation === operationGeneration) {

@@ -228,6 +228,30 @@ describe("createBuiltInRollingTextStreamRedactor", () => {
   });
 });
 
+it("retains split scheme chains and extra whitespace up to the exact buffer limit", async () => {
+  const chunks = ["Token ", "  ", "Be", "arer\t", "To", "ken ", "abc", "def"];
+  const limit = chunks.join("").length;
+  const stream = createBuiltInRollingTextStreamRedactor({
+    limits: { maxStreamBufferLength: limit },
+  });
+  let retained = 0;
+  for (const chunk of chunks) {
+    retained += chunk.length;
+    expect(await stream.push(chunk)).toMatchObject({
+      ok: true,
+      value: { content: "", retainedCodeUnits: retained },
+    });
+  }
+  expect(await stream.push(" ")).toMatchObject({
+    ok: true,
+    value: {
+      content:
+        "Token   [REDACTED:bearer_token]\tToken [REDACTED:bearer_token] ",
+      retainedCodeUnits: 0,
+    },
+  });
+});
+
 describe("findBuiltInSafeFlushIndex", () => {
   it("flushes through ordinary whitespace", () => {
     expect(findBuiltInSafeFlushIndex("safe text ")).toBe("safe text ".length);
