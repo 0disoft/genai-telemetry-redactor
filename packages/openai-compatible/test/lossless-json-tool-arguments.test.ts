@@ -82,6 +82,11 @@ describe("lossless JSON tool arguments", () => {
     if (!result.ok) {
       return;
     }
+    const expected = items.map((item, index) =>
+      item.replace(`user${index}@example.invalid`, "[REDACTED:email]"),
+    );
+    expect(result.value).toBe(`[${expected.join(",")}]`);
+    expect(result.report.countsByReason).toEqual({ email: 1_000 });
     expect(result.report.totalRedactions).toBe(1_000);
     expect(result.value).toContain('"id":9007199254740993');
     expect(result.value).toContain('"id":9007199254741992');
@@ -97,4 +102,22 @@ describe("lossless JSON tool arguments", () => {
       }),
     ).rejects.toMatchObject({ code: "unsupported_json_like" });
   });
+});
+
+it("escapes replacements once while preserving untouched JSON between edits", async () => {
+  const input = String.raw` { "a": "first\u0040example.invalid", "keep": [9007199254740993, -0, 1.2300e+4, "a\u0020b"], "b": ["👋 second@example.invalid!"] } `;
+  const marker = 'masked "value"\\path\nnext';
+  const result = await redactJsonToolArgumentsString(input, {
+    builtInDetectors: ["email"],
+    replacement: () => marker,
+  });
+  if (!result.ok) throw Error(result.error.code);
+  expect(result.value).toBe(
+    String.raw` { "a": "masked \"value\"\\path\nnext", "keep": [9007199254740993, -0, 1.2300e+4, "a\u0020b"], "b": ["👋 masked \"value\"\\path\nnext!"] } `,
+  );
+  expect(JSON.parse(result.value)).toMatchObject({
+    a: marker,
+    b: [`👋 ${marker}!`],
+  });
+  expect(result.report.countsByReason).toEqual({ email: 2 });
 });
